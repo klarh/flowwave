@@ -169,7 +169,7 @@ static void run(KApp *a, const KAudio *au, const char *p, uint32_t ms)
     } else if (!strcmp(w, "shot")) {   /* flowwave: shot FILE.bmp, the screen as it is now */
         const char *f = word(&p);
         if (!f) { reply("err shot FILE"); return; }
-        reply(sdl_blit_save(f, sdl_frame_canvas()) == 0 ? "ok" : "err shot");
+        if (sdl_blit_save(f, sdl_frame_canvas()) == 0) reply("ok"); else { char m[160]; snprintf(m, sizeof m, "err shot: %s", SDL_GetError()); reply(m); }
     } else if (!strcmp(w, "home")) {   /* flowwave: home down|up (HOME held: with a knob, the tempo) */
         const char *d = word(&p);
         if (!d || (strcmp(d, "down") && strcmp(d, "up"))) { reply("err home down|up"); return; }

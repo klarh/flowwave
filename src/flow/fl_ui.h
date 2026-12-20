@@ -45,6 +45,7 @@ typedef struct {
     GCanvas own_cv;
     KTheme th;
     uint32_t now_ms;
+    uint32_t toast_ms; char toast[40];   /* a word over the nodes for a moment (the sound changed) */
 } FlUi;
 
 /* canvas: a 240 x 240 canvas to draw on (shared with Fune's UI on the FM-1: no second 115 KB), or NULL for one of its own */

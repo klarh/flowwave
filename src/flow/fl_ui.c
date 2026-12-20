@@ -4,6 +4,7 @@
 #include <string.h>
 #include "fl_ui.h"
 #include "kreisel_engine.h"
+#include "kreisel_save.h"
 
 #define W 240
 #define H 240
@@ -32,6 +33,7 @@ static const char *const LANE_NAME[FL_LANES] = {"BD", "SD", "CH", "OH", "CP", "L
 static const char *const KIT_LOCK[FL_LOCKS] = {"TUNE", "DCAY", "CRSH", "HUMN"};
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int wrapn(int v, int n) { v %= n; return v < 0 ? v + n : v; }   /* a selection: round the ends */
 static FlLine *ln(FlUi *u) { return &u->proj.line[u->line]; }
 static FlPiece *pc(FlUi *u) { return &ln(u)->piece[u->piece[u->line]]; }
 static int nslots(const FlLine *l) { return 1 + l->nxf + (l->nxf < FL_XF); }   /* source, transforms, "+" */
@@ -60,6 +62,17 @@ static int kinds_follow(FlUi *u)
         if (l->kind != k) { l->kind = (uint8_t)k; changed = 1; }
     }
     return changed;
+}
+
+#define TOAST_MS 1500u
+/* the line's instrument and its sound, named for a moment (PRESETS, ALGORITHM, a black key) */
+static void sound_toast(FlUi *u)
+{
+    const FlLine *l = ln(u);
+    const KEngine *e = engine_of(u, l->inst);
+    const char *pre = l->inst < K_TRACKS ? u->app->preset_name[l->inst] : "";
+    snprintf(u->toast, sizeof u->toast, "INST %d  %s%s%s", l->inst + 1, e ? e->name : "-", pre[0] ? " / " : "", pre);
+    u->toast_ms = u->now_ms ? u->now_ms : 1;
 }
 
 void fl_ui_publish(FlUi *u)
@@ -117,11 +130,11 @@ static void focus_move(FlUi *u, int d)
         const int l0 = u->line;
         if (d > 0) {
             if (u->node < nslots(ln(u)) - 1) u->node++;
-            else if (u->line < FL_LINES - 1) { u->line++; u->node = 0; }
+            else { u->line = (u->line + 1) % FL_LINES; u->node = 0; }   /* (round the end: the first line) */
             d--;
         } else {
             if (u->node > 0) u->node--;
-            else if (u->line > 0) { u->line--; u->node = nslots(ln(u)) - 1; }
+            else { u->line = (u->line + FL_LINES - 1) % FL_LINES; u->node = nslots(ln(u)) - 1; }
             d++;
         }
         if (l0 != u->line) { tidy(u, l0); u->arr = 0; }
@@ -141,19 +154,17 @@ static void kind_turn(FlUi *u, int d)
     FlLine *l = ln(u);
     FlXf *x = focused_xf(u);
     if (u->node == 0) {   /* the source: the instrument it plays */
-        const int i = clampi(l->inst + (d > 0 ? 1 : -1), 0, FL_INSTR - 1);
-        if (i == l->inst) return;
-        l->inst = (uint8_t)i;
+        l->inst = (uint8_t)wrapn(l->inst + (d > 0 ? 1 : -1), FL_INSTR);
         kinds_follow(u);
+        sound_toast(u);
     } else if (!x) {   /* "+": a transform added at once, so it is heard */
         if (l->nxf >= FL_XF) return;
         fl_xf_init(&l->xf[l->nxf++], u->add_kind);
     } else {   /* a transform: its kind, or "-" before the first */
-        int k = x->kind == FK_NONE ? FK_FIRST_XF - 1 : x->kind;
-        k += d > 0 ? 1 : -1;
-        if (k < FK_FIRST_XF) k = FK_NONE;
-        if (k > FK_LAST_XF) k = FK_LAST_XF;
-        if (k == x->kind) return;
+        const int n = FK_LAST_XF - FK_FIRST_XF + 2;   /* "-", then each kind, round the ends */
+        int k = x->kind == FK_NONE ? 0 : x->kind - FK_FIRST_XF + 1;
+        k = wrapn(k + (d > 0 ? 1 : -1), n);
+        k = k == 0 ? FK_NONE : FK_FIRST_XF + k - 1;
         fl_xf_init(x, k);
         if (k != FK_NONE) u->add_kind = k;
     }
@@ -327,8 +338,10 @@ static void key_arrange(FlUi *u, int id)
     }
     if (id < 16) { line_select(u, id - 8); return; }
     switch (id - 16) {
-    case BK_T1A: if (u->arr > 0) u->arr--; break;
-    case BK_T1B: if (u->arr < l->nchain && u->arr < FL_CHAIN - 1) u->arr++; break;
+    case BK_T1A: case BK_T1B: {   /* the cursor: the entries and the empty slot after them, round the ends */
+        const int n = l->nchain < FL_CHAIN ? l->nchain + 1 : FL_CHAIN;
+        u->arr = wrapn(u->arr + (id - 16 == BK_T1A ? -1 : 1), n);
+        break; }
     case BK_T1C:   /* the entry at the cursor out (one always stays) */
         if (u->arr < l->nchain && l->nchain > 1) {
             for (i = u->arr; i < l->nchain - 1; i++) l->chain[i] = l->chain[i + 1];
@@ -346,8 +359,8 @@ static void key_arrange(FlUi *u, int id)
     case BK_P1B: l->chain[0] = (uint8_t)u->piece[u->line]; l->nchain = 1; u->arr = 1; fl_ui_publish(u); break;
     case BK_T2A: l->mute = !l->mute; fl_ui_publish(u); break;
     case BK_T2B: case BK_T2C: {
-        const int i2 = clampi(l->inst + (id - 16 == BK_T2B ? -1 : 1), 0, FL_INSTR - 1);
-        if (i2 != l->inst) { l->inst = (uint8_t)i2; kinds_follow(u); fl_ui_publish(u); }
+        l->inst = (uint8_t)wrapn(l->inst + (id - 16 == BK_T2B ? -1 : 1), FL_INSTR);
+        kinds_follow(u); sound_toast(u); fl_ui_publish(u);
         break; }
     case BK_P2A: {   /* the line holds the piece in hand (looped), or plays its chain again */
         uint8_t *h = &u->proj.hold[u->line];
@@ -568,9 +581,18 @@ int fl_ui_action(FlUi *u, const KAction *e)
         return 0;
     case K_ACT_PAGE_GROUP_UP: return e->a != K_GROUP_PATTERN ? 0 : 1;
     case K_ACT_MASTER_DELTA: return 0;
-    case K_ACT_SOUND_DELTA:   /* PRESETS: the instrument's sound, Fune's */
-        u->app->track = ln(u)->inst < K_TRACKS ? ln(u)->inst : 0;
-        return 0;
+    case K_ACT_SOUND_DELTA:   /* PRESETS: the instrument's sound (Fune's list: every engine's presets, then the user's, round the end) */
+        if (!e->a || ln(u)->inst >= K_TRACKS) return 1;
+        u->app->track = ln(u)->inst;
+        if (k_save_preset_step(u->app, e->a) < 0 && u->app->preset_dirty[ln(u)->inst]) {   /* (edited on Fune's pages: once more lets it go) */
+            snprintf(u->toast, sizeof u->toast, "SOUND EDITED: AGAIN TO LEAVE");
+            u->toast_ms = u->now_ms ? u->now_ms : 1;
+            return 1;
+        }
+        kinds_follow(u);   /* (a drum kit's preset makes a Beat of each line on it) */
+        sound_toast(u);
+        fl_ui_publish(u);
+        return 1;
     default: return 1;
     }
 }
@@ -734,8 +756,10 @@ static void draw_nodes(FlUi *u)
         char b[24];
         uint32_t face = foc ? t->sel : t->surf, ink = t->text;
         if (i == 0) {
-            const KEngine *e = engine_of(u, l->inst);
-            snprintf(b, sizeof b, "%d %s", l->inst + 1, e ? e->name : "-");
+            const KEngine *e = engine_of(u, l->inst);   /* the preset's name when it has one (the engine's in the toast) */
+            const char *pre = l->inst < K_TRACKS ? u->app->preset_name[l->inst] : "";
+            snprintf(b, sizeof b, "%d %s", l->inst + 1, pre[0] ? pre : e ? e->name : "-");
+            while (strlen(b) > 1 && g_pix5_w(b, 1) > w - 6) b[strlen(b) - 1] = 0;
             face = foc ? t->sel : k_mix(t->surf, track_hue(l->inst), 30);
         } else if (!slot) {
             xf_label(&l->xf[i - 1], b, sizeof b);
@@ -967,5 +991,10 @@ int fl_ui_draw(FlUi *u, uint32_t now_ms)
     }
     draw_code(u);
     draw_cards(u);
+    if (u->toast_ms && now_ms - u->toast_ms < TOAST_MS) {   /* over the nodes, in the instrument's colour */
+        const uint32_t hue = track_hue(ln(u)->inst);
+        g_rrect(u->cv, 4, NODES_Y - 2, W - 8, NODE_H + 4, 3, hue);
+        g_pix5(u->cv, 10, NODES_Y + 3, u->toast, u->th.ink, 1);
+    } else u->toast_ms = 0;
     return pos >= 0;
 }
