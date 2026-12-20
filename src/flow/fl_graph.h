@@ -25,6 +25,7 @@
 #define FL_NO_NOTE (-128)
 #define FL_SCENES 8
 #define FL_HOLD_NONE 0xFF
+#define FL_SONG 16          /* a song's entries */
 
 typedef enum {
     FK_NONE,                /* an empty transform slot (turned to none: removed when the focus leaves it) */
@@ -86,6 +87,11 @@ typedef struct {
 /* a scene: which lines are muted and which hold one piece (FL_HOLD_NONE: they play their chain) */
 typedef struct { uint8_t used, mute; uint8_t hold[FL_LINES]; } FlScene;
 
+/* a song: scenes in order, each for some bars (Strudel's arrange). While it is on, a line plays in each entry what the
+ * entry's scene says (muted: nothing; holding a piece: that; else its chain), and the holds and scenes played by hand
+ * wait. A scene never stored: every line its chain. */
+typedef struct { uint8_t scene, bars; } FlSongEntry;
+
 /* perform: transforms held on the keys, over the lines picked (bits) */
 enum { FX_FAST2, FX_HALF, FX_REV, FX_PLY2, FX_PLY4, FX_THIN, FX_ECHO, FX_NUDGE, FX_ITER4, FX_SWING8, FL_PERF_N };
 const char *fl_perf_name(int k);
@@ -98,7 +104,18 @@ typedef struct {
     uint8_t perf_every[FL_PERF_N];   /* each one's: only the first of every n cycles (firstOf); 0, 1: every cycle */
     uint8_t perf_lines;     /* the lines they act on */
     uint16_t bpm;           /* one cycle is one bar of four beats: cps = bpm / 240 */
+    FlSongEntry song[FL_SONG];
+    uint8_t nsong, song_on;
+    uint32_t song_start;    /* the cycle the song's first bar falls on (.late(n): started, or jumped to, while playing) */
 } FlProject;
+
+int fl_song_active(const FlProject *p);    /* on, and something in it */
+int fl_song_total(const FlProject *p);     /* its bars */
+int fl_song_entry_start(const FlProject *p, int e);   /* the bar entry e starts on */
+/* where cycle c falls: the entry (-1: no song), and *local, the cycle inside that entry as arrange counts it there */
+int fl_song_at(const FlProject *p, long c, long *local);
+/* what a line plays in entry e: its chain, or the piece the scene holds (1); 0: muted there */
+int fl_song_line(const FlProject *p, int e, int line, const uint8_t **chain);
 
 /* what a compiled line plays through: how its values become notes, on which instrument */
 typedef struct {

@@ -298,11 +298,37 @@ static void test_extras(void)
     CHECK(strstr(b, ".arp(\"{0 1 2}%16\")") != NULL, "arp: %s", b);
 }
 
+/* a song: scene 2 mutes the bass; entries 1 x2, 2 x1; started at bar 1 (.late(1)) */
+static void test_song(void)
+{
+    Count c;
+    long local;
+    char b[512];
+    memset(&c, 0, sizeof c);
+    fl_project_demo(&proj);
+    proj.scene[1].used = 1; proj.scene[1].mute = 1u << 1; memset(proj.scene[1].hold, FL_HOLD_NONE, sizeof proj.scene[1].hold);
+    proj.song[0].scene = 0; proj.song[0].bars = 2;
+    proj.song[1].scene = 1; proj.song[1].bars = 1;
+    proj.nsong = 2; proj.song_on = 1; proj.song_start = 1;
+    CHECK(fl_song_at(&proj, 0, &local) == 1 && local == -1, "bar 0: the last entry of the turn before (%d)", fl_song_at(&proj, 0, &local));
+    CHECK(fl_song_at(&proj, 2, &local) == 0 && local == 1, "bar 2: entry 1's second bar");
+    CHECK(fl_song_at(&proj, 6, &local) == 1 && local == 1, "bar 6: entry 2 on its second turn (local %ld)", local);
+    fl_project_line_code(&proj, 1, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, "n(arrange([2, \"") == b && strstr(b, "[1, silence]).late(1))") != NULL, "song code: %s", b);
+    fl_sched_init(&sch, 48000, count_note, &c);
+    CHECK(fl_sched_publish(&sch, &proj, NULL) == 0, "compile");
+    sch.playing = 1;
+    run(&sch, 96000 * 3);   /* bars 0 (entry 2: muted), 1, 2 (entry 1) */
+    CHECK(c.n_on[1] == 8, "song: %d bass notes in 3 bars, want 8 (none in the muted one)", c.n_on[1]);
+    CHECK(c.n_on[0] == 14 * 3, "song: %d drum hits, want 42", c.n_on[0]);
+}
+
 int main(void)
 {
     test_code();
     test_sched_more();
     test_extras();
+    test_song();
     test_short_text();
     test_sched();
     printf(fails ? "flow_test: %d failed\n" : "flow_test: ok\n", fails);

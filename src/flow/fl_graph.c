@@ -495,23 +495,47 @@ static void perf_code(Out *o, const uint8_t *every, int k, int drum, int test)
     else xf_code(o, &x, drum, test);
 }
 
-static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, const uint8_t *every, char *buf, int len, int style)
+/* a chain's pieces: "..." alone, or cat("..", ..) */
+static void chain_code(Out *o, const FlLine *l, const uint8_t *chain, int nchain, int test)
+{
+    char mini[768];
+    int i;
+    if (!nchain) { put(o, "silence"); return; }
+    if (nchain > 1) put(o, "cat(");
+    for (i = 0; i < nchain; i++) {
+        if (i) put(o, ", ");
+        fl_piece_mini(l, &l->piece[chain[i] % FL_PIECES], mini, sizeof mini, NULL);
+        put(o, test ? "mini(\"" : "\"");
+        put(o, mini);
+        put(o, test ? "\")" : "\"");
+    }
+    if (nchain > 1) put(o, ")");
+}
+
+static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, const uint8_t *every, char *buf, int len, int style,
+                     const FlProject *song, int line)
 {
     Out o = {buf, 0, len};
-    char mini[768];
-    const int test = style == FL_CODE_TEST, many = nchain > 1, drum = l->kind == FK_BEAT;
+    const int test = style == FL_CODE_TEST, drum = l->kind == FK_BEAT;
     int i;
     if (len > 0) buf[0] = 0;
     if (!test) put(&o, l->kind == FK_BEAT ? "s(" : "n(");
-    if (many) put(&o, "cat(");
-    for (i = 0; i < nchain; i++) {
-        if (i) put(&o, ", ");
-        fl_piece_mini(l, &l->piece[chain[i] % FL_PIECES], mini, sizeof mini, NULL);
-        put(&o, test ? "mini(\"" : "\"");
-        put(&o, mini);
-        put(&o, test ? "\")" : "\"");
-    }
-    if (many) put(&o, ")");
+    if (song) {   /* arrange([8, cat(..)], [4, silence], ..): each entry what its scene gives the line */
+        int first = 1;
+        put(&o, "arrange(");
+        for (i = 0; i < song->nsong; i++) {
+            const uint8_t *ch;
+            const int n = fl_song_line(song, i, line, &ch);
+            if (!song->song[i].bars) continue;
+            if (!first) put(&o, ", ");
+            first = 0;
+            putf(&o, "[%d, ", song->song[i].bars, 0);
+            chain_code(&o, l, ch, n, test);
+            put(&o, "]");
+        }
+        put(&o, ")");
+        if (song->song_start) putf(&o, ".late(%d)", (int)song->song_start, 0);
+    } else chain_code(&o, l, chain, nchain, test);
     if (!test) put(&o, ")");
     if (!test && l->kind == FK_PAD) {
         char sc[64];
@@ -523,7 +547,7 @@ static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned
     return o.n;
 }
 
-int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, NULL, buf, len, style); }
+int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, NULL, buf, len, style, NULL, 0); }
 
 int fl_line_chain(const FlProject *p, int line, const uint8_t **chain)
 {
@@ -533,13 +557,57 @@ int fl_line_chain(const FlProject *p, int line, const uint8_t **chain)
     return l->nchain;
 }
 
+/* ---- the song ---- */
+
+int fl_song_active(const FlProject *p) { return p->song_on && p->nsong > 0 && fl_song_total(p) > 0; }
+
+int fl_song_total(const FlProject *p)
+{
+    int e, t = 0;
+    for (e = 0; e < p->nsong && e < FL_SONG; e++) t += p->song[e].bars;
+    return t;
+}
+
+int fl_song_entry_start(const FlProject *p, int e)
+{
+    int i, t = 0;
+    for (i = 0; i < e && i < p->nsong; i++) t += p->song[i].bars;
+    return t;
+}
+
+int fl_song_at(const FlProject *p, long c, long *local)
+{
+    const long total = fl_song_total(p);
+    long per, r, at = 0;
+    int e;
+    if (!fl_song_active(p)) return -1;
+    c -= (long)p->song_start;
+    per = c >= 0 ? c / total : -((-c + total - 1) / total);
+    r = c - per * total;
+    for (e = 0; e < p->nsong; e++) {
+        const long b = p->song[e].bars;
+        if (b && r < at + b) { if (local) *local = per * b + (r - at); return e; }   /* (arrange: each section's own cycles, a turn at a time) */
+        at += b;
+    }
+    return -1;
+}
+
+int fl_song_line(const FlProject *p, int e, int line, const uint8_t **chain)
+{
+    const FlScene *sc = &p->scene[p->song[e].scene % FL_SCENES];
+    if (sc->used && (sc->mute >> line & 1u)) return 0;
+    if (sc->used && sc->hold[line] != FL_HOLD_NONE) { *chain = &sc->hold[line]; return 1; }
+    *chain = p->line[line].chain;
+    return p->line[line].nchain;
+}
+
 static unsigned line_perf(const FlProject *p, int line) { return p->perf_lines >> line & 1u ? p->perf : 0u; }
 
 int fl_project_line_code(const FlProject *p, int line, char *buf, int len, int style)
 {
     const uint8_t *chain;
     const int n = fl_line_chain(p, line, &chain);
-    return line_code(&p->line[line], chain, n, line_perf(p, line), p->perf_every, buf, len, style);
+    return line_code(&p->line[line], chain, n, line_perf(p, line), p->perf_every, buf, len, style, fl_song_active(p) ? p : NULL, line);
 }
 
 /* ---- compilation ---- */
@@ -626,9 +694,42 @@ static void tag_piece(FPool *pool, int from, const FlLine *l, int k)
         if (pool->node[i].op == FP_PURE) pool->node[i].val.tag = (uint8_t)(k * FL_STEPS + step[j++] + 1);
 }
 
+/* a piece's node, parsed once a line (as Strudel: a string, its own seeds); -1: it did not fit */
+static int piece_node(FlProgram *out, const FlLine *l, int k, int *cache)
+{
+    if (cache[k] == -2) {
+        char mini[768];
+        const char *err;
+        int flags;
+        const int from = out->pool.nn;
+        if (fl_piece_mini(l, &l->piece[k], mini, sizeof mini, &flags) >= (int)sizeof mini) return cache[k] = -1;
+        cache[k] = fl_mini_ex(&out->pool, mini, flags, &err);
+        if (cache[k] >= 0 && fl_piece_locked(l, &l->piece[k])) tag_piece(&out->pool, from, l, k);
+    }
+    return cache[k];
+}
+
+/* a chain's node: its pieces in turn (cat); nchain 0: silence */
+static int chain_node(FlProgram *out, const FlLine *l, const uint8_t *chain, int nchain, int *cache)
+{
+    int kids[FL_CHAIN], i;
+    if (!nchain) return fl_silence(&out->pool);
+    for (i = 0; i < nchain; i++) if ((kids[i] = piece_node(out, l, chain[i] % FL_PIECES, cache)) < 0) return -1;
+    return nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, nchain);
+}
+
+/* does anything in these chains play? */
+static int chain_any(const FlLine *l, const uint8_t *chain, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) if (!fl_piece_empty(l, &l->piece[chain[i] % FL_PIECES])) return 1;
+    return 0;
+}
+
 int fl_compile(const FlProject *pr, FlProgram *out)
 {
-    int ln, bad = 0;
+    const int song = fl_song_active(pr);
+    int ln;
     fl_pool_reset(&out->pool);
     out->gen++;
     out->proj = pr;
@@ -637,7 +738,7 @@ int fl_compile(const FlProject *pr, FlProgram *out)
         const uint8_t *chain;
         const int nchain = fl_line_chain(pr, ln, &chain);
         const unsigned perf = line_perf(pr, ln);
-        int root = -1, i, pr_root[FL_PIECES], kids[FL_CHAIN], any = 0;
+        int root = -1, i, cache[FL_PIECES], any = 0;
         FlOut *o = &out->out[ln];
         o->root = -1;
         o->drum = l->kind == FK_BEAT;
@@ -645,25 +746,30 @@ int fl_compile(const FlProject *pr, FlProgram *out)
         o->scale = (uint8_t)clampi(l->scale, 0, NSCALES - 1);
         o->key = (uint8_t)clampi(l->key, 0, 11);
         o->octave = (uint8_t)clampi(l->oct, 0, 7);
-        if (l->mute || !nchain) continue;
-        for (i = 0; i < nchain; i++) if (!fl_piece_empty(l, &l->piece[chain[i] % FL_PIECES])) any = 1;
-        if (!any) continue;   /* (nothing to play: no nodes spent) */
-        for (i = 0; i < FL_PIECES; i++) pr_root[i] = -2;
-        for (i = 0; i < nchain && !bad; i++) {   /* each distinct piece parsed once (as Strudel: a string, its own seeds) */
-            const int k = chain[i] % FL_PIECES;
-            if (pr_root[k] == -2) {
-                char mini[768];
-                const char *err;
-                int flags;
-                const int from = out->pool.nn;
-                if (fl_piece_mini(l, &l->piece[k], mini, sizeof mini, &flags) >= (int)sizeof mini) { bad = 1; break; }
-                pr_root[k] = fl_mini_ex(&out->pool, mini, flags, &err);
-                if (pr_root[k] >= 0 && fl_piece_locked(l, &l->piece[k])) tag_piece(&out->pool, from, l, k);
+        if (l->mute) continue;
+        for (i = 0; i < FL_PIECES; i++) cache[i] = -2;
+        if (song) {   /* arrange: each entry's chain sped up by its bars, in a sequence weighted by them, slowed by them all */
+            int kids[FL_SONG], total = 0, n = 0;
+            uint16_t w[FL_SONG];
+            for (i = 0; i < pr->nsong; i++) {
+                const uint8_t *ch;
+                const int nc = fl_song_line(pr, i, ln, &ch), b = pr->song[i].bars;
+                if (!b) continue;
+                if (chain_any(l, ch, nc)) any = 1;
+                kids[n] = chain_node(out, l, ch, nc, cache);
+                if (kids[n] >= 0 && b > 1) kids[n] = fl_fast(&out->pool, kids[n], fr_int(b));
+                if (kids[n] < 0) { out->pool.full = 1; break; }
+                w[n++] = (uint16_t)b; total += b;
             }
-            if ((kids[i] = pr_root[k]) < 0) bad = 1;
+            if (!any || i < pr->nsong) continue;
+            root = n == 1 ? kids[0] : fl_list(&out->pool, FP_SEQ, kids, w, n);
+            if (root >= 0 && total > 1) root = fl_slow(&out->pool, root, fr_int(total));
+            if (root >= 0 && pr->song_start) root = fl_late(&out->pool, root, fr_int((int64_t)pr->song_start));
+        } else {
+            if (!nchain || !chain_any(l, chain, nchain)) continue;   /* (nothing to play: no nodes spent) */
+            root = chain_node(out, l, chain, nchain, cache);
+            if (root < 0) { out->pool.full = 1; continue; }
         }
-        if (bad) { bad = 0; out->pool.full = 1; continue; }
-        root = nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, nchain);
         for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root, o->drum);
         for (i = 0; root >= 0 && i < FL_PERF_N; i++) if (perf >> i & 1u) {
             const FlXf x = perf_xf(i);

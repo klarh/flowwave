@@ -504,6 +504,82 @@ static void key_arrange(FlUi *u, int id)
     }
 }
 
+/* ---- SONG: scenes in order, each for some bars ---- */
+
+static const uint8_t SONG_BARS[8] = {1, 2, 3, 4, 6, 8, 12, 16};   /* white 9..16 */
+
+/* the song starts (or goes to entry e) at the next bar: where its first bar falls, so entry e begins there */
+static void song_go(FlUi *u, int e)
+{
+    const double pos = u->sched ? fl_sched_shown(u->sched) : -1;
+    const long next = pos < 0 ? 0 : (long)fl_floor(pos) + 1;
+    long start = next - fl_song_entry_start(&u->proj, e);
+    const long tot = fl_song_total(&u->proj);
+    if (pos < 0 && e == 0) start = 0;
+    else if (tot > 0) while (start < 0) start += tot;   /* (the same place, a turn of the song on) */
+    u->proj.song_start = (uint32_t)start;
+}
+
+static void key_song(FlUi *u, int id)
+{
+    FlProject *p = &u->proj;
+    int i, *c = &u->song_cur;
+    if (id < 16 && u->shift) { if (id < 8) scene_recall(u, id); else scene_store(u, id - 8); return; }
+    if (id < 8) {   /* scene n at the cursor (the end: appended, as long as the one before); the cursor moves on */
+        if (*c >= p->nsong && p->nsong < FL_SONG) {
+            p->song[p->nsong].bars = p->nsong ? p->song[p->nsong - 1].bars : 4;
+            p->nsong++;
+        }
+        if (*c < p->nsong) p->song[*c].scene = (uint8_t)id;
+        if (*c < FL_SONG - 1) (*c)++;
+        if (p->song_on) fl_ui_publish(u);
+        return;
+    }
+    if (id < 16) {   /* the bars of the entry at the cursor (at the end: the last one, just put there) */
+        const int at = *c < p->nsong ? *c : p->nsong - 1;
+        if (at >= 0) { p->song[at].bars = SONG_BARS[id - 8]; if (p->song_on) fl_ui_publish(u); }
+        return;
+    }
+    switch (id - 16) {
+    case BK_T1A: case BK_T1B: {
+        const int n = p->nsong < FL_SONG ? p->nsong + 1 : FL_SONG;
+        *c = wrapn(*c + (id - 16 == BK_T1A ? -1 : 1), n);
+        break; }
+    case BK_T1C:   /* the entry at the cursor out */
+        if (*c < p->nsong) {
+            for (i = *c; i < p->nsong - 1; i++) p->song[i] = p->song[i + 1];
+            p->nsong--;
+            if (p->song_on) fl_ui_publish(u);
+        }
+        break;
+    case BK_P1A:   /* the entry at the cursor again, after it */
+        if (*c < p->nsong && p->nsong < FL_SONG) {
+            for (i = p->nsong; i > *c; i--) p->song[i] = p->song[i - 1];
+            p->nsong++; (*c)++;
+            if (p->song_on) fl_ui_publish(u);
+        }
+        break;
+    case BK_P1B: p->nsong = 0; *c = 0; if (p->song_on) fl_ui_publish(u); break;   /* the song cleared */
+    case BK_T2A:   /* the song on (from its top: now, or at the next bar while playing) or off */
+        p->song_on = !p->song_on;
+        if (p->song_on) song_go(u, 0);
+        fl_ui_publish(u);
+        snprintf(u->toast, sizeof u->toast, p->song_on ? "SONG ON" : "SONG OFF: THE CHAINS AND HOLDS");
+        toast_show(u);
+        break;
+    case BK_T2B:   /* to the entry at the cursor, at the next bar (the song on) */
+        if (*c < p->nsong) {
+            p->song_on = 1;
+            song_go(u, *c);
+            fl_ui_publish(u);
+            snprintf(u->toast, sizeof u->toast, "SONG FROM ENTRY %d", *c + 1);
+            toast_show(u);
+        }
+        break;
+    default: break;
+    }
+}
+
 static void perf_update(FlUi *u)
 {
     uint16_t on = u->perf_latch;
@@ -544,19 +620,31 @@ static void key_perform(FlUi *u, int id, int down)
 /* ---- where the sound is ---- */
 
 /* the chain entry playing on line li, the step within its piece, the piece; -1 when stopped */
+/* what line li plays at pos: its chain and the cycle in it (a song: the entry's, as arrange counts it); 0 nothing */
+static int line_now(const FlUi *u, int li, double pos, const uint8_t **chain, long *c)
+{
+    *c = (long)fl_floor(pos);
+    if (fl_song_active(&u->proj)) {
+        const int e = fl_song_at(&u->proj, *c, c);
+        return e < 0 ? 0 : fl_song_line(&u->proj, e, li, chain);
+    }
+    return fl_line_chain(&u->proj, li, chain);
+}
+
+/* the chain entry playing (FL_CHAIN: a piece a song's scene holds, not one of the chain's), its piece and step; -1 none */
 static int playing_entry(const FlUi *u, int li, double pos, int *step, int *piece)
 {
     const uint8_t *chain;
-    const int n = fl_line_chain(&u->proj, li, &chain);
     long c;
-    int e, k;
-    if (pos < 0 || !n) return -1;
-    c = (long)fl_floor(pos);
-    e = (int)(c % n);
+    int n, e, k;
+    if (pos < 0) return -1;
+    n = line_now(u, li, pos, &chain, &c);
+    if (!n) return -1;
+    e = (int)(((c % n) + n) % n);
     k = chain[e] % FL_PIECES;
     if (piece) *piece = k;
     if (step) *step = (int)fl_floor((pos - fl_floor(pos)) * u->proj.line[li].piece[k].len);
-    return e;
+    return chain == u->proj.line[li].chain ? e : FL_CHAIN;
 }
 
 static int live_note(FlUi *u, int id, int *drum)
@@ -701,6 +789,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
         else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; }
         switch (u->view) {
         case FL_VIEW_ARRANGE: if (down) key_arrange(u, id); break;
+        case FL_VIEW_SONG: if (down) key_song(u, id); break;
         case FL_VIEW_PERFORM: key_perform(u, id, down); break;
         case FL_VIEW_KEYS: key_keys(u, id, down); break;
         default: if (down) key_step(u, id); else step_release(u, id); break;
@@ -717,6 +806,15 @@ int fl_ui_action(FlUi *u, const KAction *e)
             u->proj.bpm = (uint16_t)clampi(u->proj.bpm + d, 40, 300);
             if (u->sched) u->sched->bpm = u->proj.bpm;
             u->app->bpm = u->proj.bpm;
+            return 1;
+        }
+        if (u->view == FL_VIEW_SONG) {   /* K1: the bars of the entry at the cursor */
+            FlProject *p = &u->proj;
+            const int at = u->song_cur < p->nsong ? u->song_cur : p->nsong - 1;
+            if (e->a == 0 && at >= 0) {
+                p->song[at].bars = (uint8_t)clampi(p->song[at].bars + d, 1, 64);
+                if (p->song_on) fl_ui_publish(u);
+            }
             return 1;
         }
         if (u->view == FL_VIEW_STEP) {
@@ -753,9 +851,9 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_HOME_DOWN: u->home_held = 1; return 1;
     case K_ACT_HOME_UP: u->home_held = 0; return 1;
     case K_ACT_PAGE_GROUP_DOWN:
-        if (e->a == K_GROUP_PATTERN) {   /* SEQ: STEP <-> ARRANGE; SHIFT + SEQ: PERFORM */
+        if (e->a == K_GROUP_PATTERN) {   /* SEQ: STEP, ARRANGE, SONG in turn; SHIFT + SEQ: PERFORM */
             if (u->shift) view_set(u, u->view == FL_VIEW_PERFORM ? FL_VIEW_STEP : FL_VIEW_PERFORM);
-            else view_set(u, u->view == FL_VIEW_STEP ? FL_VIEW_ARRANGE : FL_VIEW_STEP);
+            else view_set(u, u->view == FL_VIEW_STEP ? FL_VIEW_ARRANGE : u->view == FL_VIEW_ARRANGE ? FL_VIEW_SONG : FL_VIEW_STEP);
             return 1;
         }
         view_set(u, u->view == FL_VIEW_KEYS ? FL_VIEW_STEP : u->view);
@@ -804,6 +902,13 @@ int fl_ui_key_level(FlUi *u, int id)
         if (b == BK_T2A) return l->mute ? FULL / 2 : 0;
         if (b == BK_P2A) return u->proj.hold[u->line] != FL_HOLD_NONE ? FULL : 0;
         return 0;
+    case FL_VIEW_SONG: {
+        const FlProject *p = &u->proj;
+        const int at = u->song_cur < p->nsong ? u->song_cur : -1;
+        if (id < 8) return at >= 0 && p->song[at].scene == id ? FULL : p->scene[id].used ? FULL / 4 : 0;   /* the scenes */
+        if (id < 16) return at >= 0 && p->song[at].bars == SONG_BARS[id - 8] ? FULL : 0;              /* its bars */
+        if (b == BK_T2A) return p->song_on ? FULL : 0;
+        return 0; }
     case FL_VIEW_PERFORM:
         if (id < 8) return u->proj.perf_lines >> id & 1u ? FULL / 2 : 0;   /* the lines it acts on */
         if (id < 16) return u->proj.line[id - 8].mute ? 0 : FULL / 4;    /* the lines heard */
@@ -882,25 +987,33 @@ static void xf_label(const FlXf *x, char *b, int len)
 
 static void draw_header(FlUi *u, double pos)
 {
-    static const char *const VIEW[4] = {"FLOW", "ARRANGE", "PERFORM", "KEYS"};
+    static const char *const VIEW[5] = {"FLOW", "ARRANGE", "PERFORM", "KEYS", "SONG"};
     GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     char b[32];
     g_fill(c, 0, 0, W, HEAD_H, t->surf);
-    g_text(c, 6, 2, GF_S, VIEW[clampi(u->view, 0, 3)], u->view == FL_VIEW_PERFORM ? t->accent : t->theme);
+    g_text(c, 6, 2, GF_S, VIEW[clampi(u->view, 0, 4)], u->view == FL_VIEW_PERFORM ? t->accent : t->theme);
     if (pos >= 0) {
         const int beat = (int)fl_floor((pos - fl_floor(pos)) * 4.0);
         int i;
         const FlStep *st = &pc(u)->step[u->cursor];
         const int period = u->view == FL_VIEW_STEP && u->keys_down > 0 ? fl_cond_period(st->cond) : 0;
         const uint8_t *chain;
-        const int n = fl_line_chain(&u->proj, u->line, &chain);
-        const long round = n ? (long)fl_floor(pos) / n : 0;   /* (each pass of the chain: what a step's condition counts) */
+        long lc;
+        const int n = line_now(u, u->line, pos, &chain, &lc);
+        const long round = n ? (lc >= 0 ? lc : 0) / n : 0;   /* (each pass of the chain: what a step's condition counts) */
         int piece = -1, e = playing_entry(u, u->line, pos, NULL, &piece);
         uint32_t col = t->text;
         if (period) { snprintf(b, sizeof b, "%ld/%d", round % period + 1, period); col = t->accent; }   /* a step with a condition held */
-        else if (e < 0) snprintf(b, sizeof b, "-");
-        else if (u->proj.hold[u->line] != FL_HOLD_NONE) snprintf(b, sizeof b, "%c HOLD", 'A' + piece);
+        else if (fl_song_active(&u->proj)) {   /* a song: its entry, the bar in it */
+            long local;
+            const int se = fl_song_at(&u->proj, (long)fl_floor(pos), NULL);
+            const long r = (long)fl_floor(pos) - (long)u->proj.song_start, tot = fl_song_total(&u->proj);
+            local = ((r % tot) + tot) % tot - fl_song_entry_start(&u->proj, se);
+            snprintf(b, sizeof b, "S%d %ld/%d", se + 1, local + 1, u->proj.song[se].bars);
+            col = t->theme;
+        } else if (e < 0) snprintf(b, sizeof b, "-");
+        else if (e == FL_CHAIN || u->proj.hold[u->line] != FL_HOLD_NONE) snprintf(b, sizeof b, "%c HOLD", 'A' + piece);
         else snprintf(b, sizeof b, "%c %d/%d", 'A' + piece, e + 1, n);   /* the focused line: the piece, its place in the chain */
         g_text(c, 120 - g_text_w(GF_S, b), 2, GF_S, b, col);
         for (i = 0; i < 4; i++) g_rrect(c, 126 + i * 9, 6, 6, 6, 3, i == beat ? t->accent : k_mix(t->surf, t->text, 25));
@@ -1059,7 +1172,7 @@ static void draw_arrange(FlUi *u, double pos)
     const FlLine *l = ln(u);
     char b[48];
     int k;
-    snprintf(b, sizeof b, "LINE %d  CHAIN %d%s", u->line + 1, l->nchain, l->mute ? "  MUTED" : "");
+    snprintf(b, sizeof b, "LINE %d  CHAIN %d%s", u->line + 1, l->nchain, l->mute ? "  MUTED" : fl_song_active(&u->proj) ? "  SONG: HOLDS WAIT" : "");
     g_pix5(c, 4, CHAIN_Y - 1, b, t->mid, 1);
     draw_chain(u, pos, CHAIN_Y + 10, 1);
     g_pix5(c, 4, CODE_Y - 16, "SCENES", t->mid, 1);
@@ -1071,6 +1184,32 @@ static void draw_arrange(FlUi *u, double pos)
         g_rrect(c, x, y, 20, 11, 2, fill);
         if (k == u->scene) g_rrect_frame(c, x, y, 20, 11, 2, t->accent, fill);
         g_pix5(c, x + 8, y + 3, b, sc->used ? t->text : t->dim, 1);
+    }
+}
+
+static void draw_song(FlUi *u, double pos)
+{
+    GCanvas *c = u->cv;
+    const KTheme *t = &u->th;
+    const FlProject *p = &u->proj;
+    const int playing = pos >= 0 && fl_song_active(p) ? fl_song_at(p, (long)fl_floor(pos), NULL) : -1;
+    const int slots = p->nsong < FL_SONG ? p->nsong + 1 : FL_SONG;
+    char b[48];
+    int k;
+    snprintf(b, sizeof b, "SONG %s  %d ENTRIES  %d BARS", p->song_on ? "ON" : "OFF", p->nsong, fl_song_total(p));
+    g_pix5(c, 4, CHAIN_Y - 1, b, p->song_on ? t->theme : t->mid, 1);
+    for (k = 0; k < slots; k++) {   /* the entries: the scene big, its bars under it; two rows of eight */
+        const int x = 4 + (k % 8) * 29, y = CHAIN_Y + 10 + (k / 8) * 30, cur = k == u->song_cur;
+        uint32_t fill = k < p->nsong ? k_mix(t->surf, t->theme, p->scene[p->song[k].scene % FL_SCENES].used ? 35 : 10) : t->bg;
+        if (k == playing) fill = t->accent;
+        g_rrect(c, x, y, 26, 26, 3, fill);
+        if (k < p->nsong) {
+            snprintf(b, sizeof b, "%d", p->song[k].scene + 1);
+            g_pix5(c, x + (26 - g_pix5_w(b, 2)) / 2, y + 3, b, k == playing ? t->ink : t->text, 2);
+            snprintf(b, sizeof b, "x%d", p->song[k].bars);
+            g_pix5(c, x + (26 - g_pix5_w(b, 1)) / 2, y + 18, b, k == playing ? t->ink : t->mid, 1);
+        } else g_pix5(c, x + 10, y + 9, "+", t->dim, 1);
+        if (cur) g_fill(c, x + 2, y + 27, 22, 2, t->text);
     }
 }
 
@@ -1142,6 +1281,14 @@ static void draw_cards(FlUi *u)
         uint32_t face = t->surf;
         if (u->home_held) {
             if (k == 0) { snprintf(name, sizeof name, "TEMPO"); snprintf(val, sizeof val, "%d", u->proj.bpm); }
+        } else if (u->view == FL_VIEW_SONG) {   /* the entry at the cursor */
+            const FlProject *p = &u->proj;
+            const int at = u->song_cur < p->nsong ? u->song_cur : p->nsong - 1;   /* (at the end: the last one) */
+            if (at >= 0) {
+                if (k == 0) { snprintf(name, sizeof name, "BARS"); snprintf(val, sizeof val, "%d", p->song[at].bars); }
+                else if (k == 1) { snprintf(name, sizeof name, "SCENE"); snprintf(val, sizeof val, "%d%s", p->song[at].scene + 1, p->scene[p->song[at].scene % FL_SCENES].used ? "" : " -"); }
+                else if (k == 2) { snprintf(name, sizeof name, "STARTS"); snprintf(val, sizeof val, "BAR %d", fl_song_entry_start(p, at) + 1); }
+            }
         } else if (u->view == FL_VIEW_STEP && u->keys_down > 0 && u->step_page == 1 && !u->shift) {   /* a step's velocity, nudge */
             const FlStep *s = &pc(u)->step[held_beat >= 0 ? held_beat : u->cursor];
             if (k == 0) { snprintf(name, sizeof name, "VELOCITY"); snprintf(val, sizeof val, "%s", VEL_NAME[fl_step_vel(s)]); }
@@ -1190,6 +1337,7 @@ int fl_ui_draw(FlUi *u, uint32_t now_ms)
     draw_nodes(u);
     switch (u->view) {
     case FL_VIEW_ARRANGE: draw_arrange(u, pos); break;
+    case FL_VIEW_SONG: draw_song(u, pos); break;
     case FL_VIEW_PERFORM: draw_perform(u); break;
     default: draw_chain(u, pos, CHAIN_Y, 0); draw_grid(u, pos); break;
     }

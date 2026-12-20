@@ -66,7 +66,21 @@ int main(int argc, char **argv)
         fl_project_init(&proj);
         for (j = 1; j < FL_LINES; j++) proj.line[j].mute = 1;
         random_line(l);
-        fl_line_code(l, code, sizeof code, FL_CODE_TEST);
+        if (!rnd(4)) {   /* a song: scenes (line 1 muted, holding a piece, or its chain) in order */
+            int e;
+            for (e = 0; e < 4; e++) {
+                FlScene *sc = &proj.scene[e];
+                sc->used = (uint8_t)(rnd(4) != 0);
+                sc->mute = (uint8_t)(rnd(5) == 0);
+                memset(sc->hold, FL_HOLD_NONE, sizeof sc->hold);
+                if (rnd(2)) sc->hold[0] = (uint8_t)rnd(3);
+            }
+            proj.nsong = (uint8_t)(1 + rnd(4));
+            for (e = 0; e < proj.nsong; e++) { proj.song[e].scene = (uint8_t)rnd(4); proj.song[e].bars = (uint8_t)(1 + rnd(4)); }
+            proj.song_on = 1;
+            proj.song_start = (uint32_t)(rnd(3) ? 0 : rnd(6));
+        }
+        fl_project_line_code(&proj, 0, code, sizeof code, FL_CODE_TEST);
         if (codes) { printf("%s\n", code); continue; }
         printf("{\"pattern\":\"");
         for (j = 0; code[j]; j++) { if (code[j] == '"' || code[j] == '\\') putchar('\\'); putchar(code[j]); }

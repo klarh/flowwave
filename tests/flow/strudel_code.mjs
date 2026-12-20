@@ -3,7 +3,7 @@
 // Strudel's own methods), evaluated by Strudel itself and queried over [0, cycles), printed as tools/flow/flproj.c prints it.
 //   node strudel_code.mjs [--cycles N] < codes.txt
 import { mini } from '@strudel/mini';
-import { cat } from '@strudel/core';
+import { cat, arrange, silence } from '@strudel/core';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
@@ -18,7 +18,7 @@ for await (const line of rl) {
   const code = line.trim();
   if (!code) continue;
   try {
-    const pat = new Function('cat', 'mini', `return ${code};`)(cat, mini);
+    const pat = new Function('cat', 'mini', 'arrange', 'silence', `return ${code};`)(cat, mini, arrange, silence);
     const haps = pat.queryArc(0, cycles).map((h) => [
       h.whole ? frac(h.whole.begin) : null, h.whole ? frac(h.whole.end) : null, frac(h.part.begin), frac(h.part.end), value(h.value),
     ]);

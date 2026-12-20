@@ -113,6 +113,10 @@ fewer overlapping notes.
   It is sent every 5 ms under a held synth note, and at each hit on a kit. It has no Strudel of its own (the macros are
   Fune's), so the code view shows it as a comment.
 - **Scenes:** 8 snapshots of which lines are muted and which hold a piece. Recalled at the next bar.
+- **Song:** up to 16 entries, each a scene for 1–64 bars, played in order and round again. While it is on, each line
+  plays in each entry what that scene gives it (muted: nothing; holding a piece: that piece; otherwise its own chain), and
+  the holds made by hand wait. A scene never stored lets every line play its chain. It is Strudel's `arrange`:
+  `n(arrange([8, cat("..", "..")], [4, silence]))`, with `.late(n)` when it was started or jumped to mid-play.
 - **Perform:** transforms held on the black keys over the lines picked. Each lands at the next 16th. One can be latched
   to play on the first of every n cycles (`.firstOf(n, x => x.rev())`).
 
@@ -140,7 +144,7 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | SELECT encoder | the focus along the line: its source, its transforms, "+". Then on to the next line |
 | ALGORITHM encoder | on the source: the instrument the line plays. On "+": adds a transform. On a transform: its kind ("-" removes it) |
 | K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, OCT, SCALE, KEY) |
-| SEQ | STEP and ARRANGE. SHIFT + SEQ: PERFORM. From PERFORM or KEYS: back to STEP |
+| SEQ | STEP, ARRANGE, SONG in turn. SHIFT + SEQ: PERFORM. From PERFORM or KEYS: back to STEP |
 | REC | KEYS (again: back to STEP) |
 | OCT- / OCT+ | a PAD's octave |
 | PLAY | start / stop |
@@ -176,6 +180,19 @@ SHIFT + pair 2's first key makes up a rhythm for the lane in hand (a Euclidean o
 | pair 1 | repeat the entry after itself, clear the chain (to the piece in hand) | |
 | trio 2 | mute, instrument <, instrument > | |
 | pair 2 | hold the piece in hand (the line loops it), every line back to its chain | |
+
+**SONG:**
+
+| Keys | Do | With SHIFT |
+| --- | --- | --- |
+| white 1–8 | scene 1–8 at the cursor (at the end: a new entry, as long as the one before); the cursor moves on | recall scene 1–8 |
+| white 9–16 | the entry's bars: 1 2 3 4 6 8 12 16 (K1: 1–64). At the end: the last entry's | store scene 1–8 |
+| trio 1 | cursor <, cursor >, delete the entry | |
+| pair 1 | repeat the entry after itself, clear the song | |
+| trio 2 | song on/off (on: from its top, at the next bar while playing), go to the entry at the cursor at the next bar | |
+
+Entries show the scene big and its bars under it; the one playing is lit, and the header reads e.g. `S2 3/8` (entry 2,
+its third bar of eight).
 
 **PERFORM:** each of the first ten black keys turns on a transform while it's held: FAST HALF REV | PLY2 PLY4 | THIN
 ECHO NUDGE | ITER SWING. SHIFT + the key latches it on until it's pressed again with SHIFT. White 1–8 pick the lines the
