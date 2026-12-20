@@ -110,13 +110,13 @@ static void kind_turn(FlUi *u, int d)
     FlNode *n = focused(u);
     if (!n) {   /* "+": the transform to add; turning adds it at once, so it is heard */
         if (tr->n >= FL_CHAIN) return;
-        u->add_kind = clampi(u->add_kind + (d > 0 ? 1 : -1), FK_FIRST_XF, FK_LAST_XF);
-        fl_node_init(&tr->chain[tr->n], u->add_kind);
+        fl_node_init(&tr->chain[tr->n], u->add_kind);   /* (the last kind added; turning on goes on from it, on the new chip) */
         tr->n++;
     } else if (u->node == 0) {   /* the source: PAD or BEAT */
         const int k = d > 0 ? FK_BEAT : FK_PAD;
         if (k == n->kind) return;
-        fl_node_init(n, k);
+        n->kind = (uint8_t)k;   /* (its steps and lanes kept; the values are the kind's) */
+        n->p[1] = (int8_t)(k == FK_PAD ? 3 : 0); n->p[2] = 0; n->p[3] = 0;
         out_follow(u, u->track);
     } else {   /* a transform: its kind, or "-" before the first */
         int k = n->kind == FK_NONE ? FK_FIRST_XF - 1 : n->kind;
@@ -312,7 +312,7 @@ static void draw_columns(FlUi *u)
                 if (i < T->n - 1 || i < slots - 1) g_fill(c, x + w / 2, y + CHIP_H, 1, CHIP_DY - CHIP_H, t->line);
             } else {   /* "+" */
                 if (foc) g_rrect_frame(c, x, y, w, CHIP_H, 3, t->accent, t->bg);
-                g_pix5(c, x + 4, y + 2, foc ? "+ TURN ALGO" : "+", foc ? t->accent : t->dim, 1);
+                g_pix5(c, x + 4, y + 2, foc ? "+ ALGO" : "+", foc ? t->accent : t->dim, 1);
             }
         }
         if (first > 0) g_pix5(c, x + w - 8, CHIP_Y - 8, "-", t->dim, 1);
@@ -439,6 +439,10 @@ int fl_ui_draw(FlUi *u, uint32_t now_ms)
     const double pos = u->sched ? u->sched->shown_pos : -1;
     (void)now_ms;
     hue_app = u->app;
+    if (u->app->bpm >= 40 && u->app->bpm != u->proj.bpm) {   /* (the tempo set on Fune's pages) */
+        u->proj.bpm = (uint16_t)u->app->bpm;
+        if (u->sched) u->sched->bpm = u->proj.bpm;
+    }
     g_clear(&u->cv, u->th.bg);
     draw_header(u, pos);
     draw_columns(u);

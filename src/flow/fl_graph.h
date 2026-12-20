@@ -39,7 +39,7 @@ typedef struct {
 typedef struct {
     uint8_t kind;
     int8_t p[FL_PARAMS];
-    union {
+    struct {   /* (both kept: a source turned from PAD to BEAT and back keeps its steps) */
         FlStep step[FL_STEPS];             /* FK_PAD */
         uint16_t lane[FL_LANES];           /* FK_BEAT: a bit a step */
     } u;
