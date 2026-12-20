@@ -46,6 +46,8 @@ typedef struct {
     KTheme th;
     uint32_t now_ms;
     uint32_t toast_ms; char toast[40];   /* a word over the nodes for a moment (the sound changed) */
+    int pend_off, pend_step;   /* STEP, a Pad: the step's own note key held: made a rest when let go, unless something was edited */
+    int edited;             /* (a knob or SELECT turned while a key was held) */
     int step_page;          /* STEP, a step held: its knobs' page (0: COND RATCHET LENGTH CHANCE, a Beat's locks; 1: VELOCITY NUDGE) */
     uint32_t gen_seed;      /* SHIFT + pair 2's first: the next variation */
     int gen_n;

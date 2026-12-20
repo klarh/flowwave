@@ -97,6 +97,7 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
     u->active = 1;
     u->add_kind = FK_FAST;
     u->scene = -1;
+    u->pend_off = -1;
     for (i = 0; i < 27; i++) u->live[i].note = -1;
     fl_project_init(&u->proj);
     k_theme(&u->th, K_THEME_DARK);
@@ -362,6 +363,16 @@ static void generate(FlUi *u)
     toast_show(u);
 }
 
+/* a Pad's note key let go: the step's own note, tapped (nothing edited while held), makes it a rest */
+static void step_release(FlUi *u, int id)
+{
+    if (id != u->pend_off) return;
+    u->pend_off = -1;
+    if (u->edited || ln(u)->kind != FK_PAD) return;
+    pc(u)->step[u->pend_step].on = 0;
+    fl_ui_publish(u);
+}
+
 static void key_step(FlUi *u, int id)
 {
     FlLine *l = ln(u);
@@ -386,7 +397,7 @@ static void key_step(FlUi *u, int id)
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
         FlStep *s = &P->step[u->cursor];
         if (u->shift) chord_toggle(u, s, id);
-        else if (s->on && s->deg == id) s->on = 0;
+        else if (s->on && s->deg == id) { u->pend_off = id; u->pend_step = u->cursor; preview(u, u->cursor, -1); return; }   /* (a rest when let go, if only tapped) */
         else { s->on = 1; s->deg = (int8_t)id; }
         fl_ui_publish(u);
         preview(u, u->cursor, -1);   /* (a note on or changed: heard at once; off: nothing) */
@@ -687,13 +698,14 @@ int fl_ui_action(FlUi *u, const KAction *e)
         if (!down && (u->tap_keys >> id & 1u)) { u->tap_keys &= ~(1u << id); return 1; }
         if (id == 16 + BK_SHIFT) { u->shift = down; return 1; }
         if (down) { u->held |= 1u << id; u->keys_down++; }
-        else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; if (!u->keys_down) u->step_page = 0; }
+        else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; }
         switch (u->view) {
         case FL_VIEW_ARRANGE: if (down) key_arrange(u, id); break;
         case FL_VIEW_PERFORM: key_perform(u, id, down); break;
         case FL_VIEW_KEYS: key_keys(u, id, down); break;
-        default: if (down) key_step(u, id); break;
+        default: if (down) key_step(u, id); else step_release(u, id); break;
         }
+        if (!u->keys_down) { u->step_page = 0; u->edited = 0; u->pend_off = -1; }
         return 1;
     }
     case K_ACT_KNOB_TURN: case K_ACT_PARAM_DELTA: {
@@ -708,6 +720,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
             return 1;
         }
         if (u->view == FL_VIEW_STEP) {
+            if (u->keys_down > 0) u->edited = 1;   /* (a held note key: not a tap) */
             if (u->shift) { lock_turn(u, &pc(u)->step[u->cursor], e->a, d); return 1; }   /* the selected step's locks */
             if (u->keys_down > 0 && u->step_page == 1) {   /* the held step's (a Beat's: each held one's) velocity and nudge */
                 int i;
@@ -727,7 +740,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
         return 1;
     }
     case K_ACT_SELECT_DELTA:
-        if (u->view == FL_VIEW_STEP && u->keys_down > 0) { if (e->a) u->step_page ^= 1; return 1; }   /* a step held: its other page */
+        if (u->view == FL_VIEW_STEP && u->keys_down > 0) { if (e->a) { u->step_page ^= 1; u->edited = 1; } return 1; }   /* a step held: its other page */
         focus_move(u, e->a); return 1;
     case K_ACT_TYPE_DELTA: kind_turn(u, e->a); return 1;
     case K_ACT_PLAY:

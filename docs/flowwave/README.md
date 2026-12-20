@@ -156,8 +156,8 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | pair 1 | the selected step's beat (1–4), in binary: lit when set, press to flip | |
 | trio 2 | step <, step >, clear the step | (third key) clear the step's locks |
 | pair 2 | the step's sixteenth within its beat, in binary | |
-| white | the step's note, as scale degrees 0–15 (lit). Its note again makes a rest | a chord note in or out (lit at half) |
-| K1..K4, a key held | COND, RATCHET, LENGTH, CHANCE of the selected step | (SHIFT held) the step's four locks |
+| white | the step's note, as scale degrees 0–15 (lit). Its own note tapped makes a rest; held, it edits the step | a chord note in or out (lit at half) |
+| K1..K4, a key held | COND, RATCHET, LENGTH, CHANCE of the selected step (hold its own note's key: nothing else changes) | (SHIFT held) the step's four locks |
 | SELECT, a key held | the step's other page: VELOCITY, NUDGE on K1, K2 (again: back) | |
 | SHIFT + pair 2's first | | a piece made up: each press another variation (the steps' locks stay) |
 
