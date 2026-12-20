@@ -6,6 +6,21 @@
 
 typedef struct { int32_t n, d; } FRat;   /* d > 0, reduced */
 
+/* 64-bit products: out of line on the FM-1 (K_MUL_OUTLINE: the pi32v2 erratum, src/kreisel_mul.h), inline elsewhere */
+#if defined(K_MUL_OUTLINE) && K_MUL_OUTLINE
+__attribute__((noinline)) int64_t fl_mul64(int64_t a, int64_t b);
+#define FL_MUL64_IMPL int64_t fl_mul64(int64_t a, int64_t b) { return a * b; }
+#else
+static inline int64_t fl_mul64(int64_t a, int64_t b) { return a * b; }
+#define FL_MUL64_IMPL
+#endif
+
+/* no libm (the FM-1 has none): what is needed of it, for |x| < 2^62 */
+static inline double fl_trunc(double x) { return (double)(int64_t)x; }
+static inline double fl_fabs(double x) { return x < 0 ? -x : x; }
+static inline double fl_floor(double x) { const double t = fl_trunc(x); return t > x ? t - 1.0 : t; }
+static inline double fl_ceil(double x) { const double t = fl_trunc(x); return t < x ? t + 1.0 : t; }
+
 extern int fl_rat_overflow;   /* set (never cleared here) when a result did not fit in 32 bits: it is then approximated */
 
 static inline int64_t fl_gcd64(int64_t a, int64_t b)
@@ -34,13 +49,13 @@ static inline FRat fr_make(int64_t n, int64_t d)
 }
 
 static inline FRat fr_int(int64_t n) { return fr_make(n, 1); }
-static inline FRat fr_add(FRat a, FRat b) { return fr_make((int64_t)a.n * b.d + (int64_t)b.n * a.d, (int64_t)a.d * b.d); }
-static inline FRat fr_sub(FRat a, FRat b) { return fr_make((int64_t)a.n * b.d - (int64_t)b.n * a.d, (int64_t)a.d * b.d); }
-static inline FRat fr_mul(FRat a, FRat b) { return fr_make((int64_t)a.n * b.n, (int64_t)a.d * b.d); }
-static inline FRat fr_div(FRat a, FRat b) { return fr_make((int64_t)a.n * b.d, (int64_t)a.d * b.n); }
+static inline FRat fr_add(FRat a, FRat b) { return fr_make(fl_mul64(a.n, b.d) + fl_mul64(b.n, a.d), fl_mul64(a.d, b.d)); }
+static inline FRat fr_sub(FRat a, FRat b) { return fr_make(fl_mul64(a.n, b.d) - fl_mul64(b.n, a.d), fl_mul64(a.d, b.d)); }
+static inline FRat fr_mul(FRat a, FRat b) { return fr_make(fl_mul64(a.n, b.n), fl_mul64(a.d, b.d)); }
+static inline FRat fr_div(FRat a, FRat b) { return fr_make(fl_mul64(a.n, b.d), fl_mul64(a.d, b.n)); }
 static inline int fr_cmp(FRat a, FRat b)
 {
-    int64_t l = (int64_t)a.n * b.d, r = (int64_t)b.n * a.d;
+    int64_t l = fl_mul64(a.n, b.d), r = fl_mul64(b.n, a.d);
     return l < r ? -1 : l > r;
 }
 static inline int fr_eq(FRat a, FRat b) { return a.n == b.n && a.d == b.d; }

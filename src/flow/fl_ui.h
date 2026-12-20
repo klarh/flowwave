@@ -30,11 +30,13 @@ typedef struct {
     int held_step, held_used, held_was_on;
     int home_held, swallow_home_up;
     int compile_failed;
-    GCanvas cv;
+    GCanvas *cv;            /* where it draws: the host's (the FM-1: Fune's own canvas), or own_cv */
+    GCanvas own_cv;
     KTheme th;
 } FlUi;
 
-int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on));
+/* canvas: a 240 x 240 canvas to draw on (shared with Fune's UI on the FM-1: no second 115 KB), or NULL for one of its own */
+int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas *canvas);
 /* an action from the controls: 1 if Flow took it, 0 to let Fune have it */
 int fl_ui_action(FlUi *u, const KAction *e);
 /* the frame (when active); returns 1 while it moves (playing) */

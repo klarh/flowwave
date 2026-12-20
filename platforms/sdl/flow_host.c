@@ -18,7 +18,7 @@ static void note(void *ctx, int t, int n, int vel, int on_) { k_audio_note((KAud
 int flow_host_init(KApp *app)
 {
     fl_sched_init(&sched, 48000, note, NULL);
-    if (!fl_ui_init(&ui, app, &sched, NULL)) return 0;
+    if (!fl_ui_init(&ui, app, &sched, NULL, NULL)) return 0;
     k_flow_hook = hook;
     on = 1;
     return 1;

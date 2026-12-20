@@ -8,6 +8,9 @@
 #include "fl_graph.h"
 
 #define FL_QUEUE 256        /* notes waiting for their frame (ons and offs) */
+#ifndef FL_SCRATCH
+#define FL_SCRATCH 512     /* the events one track's query can give at once */
+#endif
 #define FL_GRID 1920        /* the query grid: a cycle in 1920ths (spans tile time; events keep their exact times) */
 
 typedef void (*FlNoteFn)(void *ctx, int track, int note, int vel, int on);
@@ -32,7 +35,7 @@ typedef struct {
     int nev;
     uint8_t held[FL_TRACKS][128];      /* notes sounding (a count each), let go at stop */
     uint64_t firing;                   /* the frame of the note being sent (for the note callback: MIDI out, tests) */
-    FHap scratch[512];
+    FHap scratch[FL_SCRATCH];
     volatile double shown_pos;         /* for the UI: the position, -1 stopped */
     volatile uint32_t dropped;         /* events that did not fit (queue or arena) */
     FlNoteFn note;

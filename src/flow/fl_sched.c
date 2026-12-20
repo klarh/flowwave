@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * flowwave: the scheduler */
 #include <string.h>
-#include <math.h>
 #include "fl_sched.h"
 
 #define SLICE 32u           /* frames between the notes' checks (0.7 ms at 44.1 kHz) */
@@ -82,7 +81,7 @@ static void query(FlSched *s, int64_t q0, int64_t q1, double cps)
             note = fl_out_note(o, h->v);
             if (note < 0) continue;
             on = (fr_to_d(h->whole.b) - s->pos) * fpc;
-            f = s->frame + (uint64_t)(on > 0 ? floor(on + 0.5) : 0);
+            f = s->frame + (uint64_t)(on > 0 ? fl_floor(on + 0.5) : 0);
             queue(s, f, t, note, h->v.vel ? h->v.vel : 100, 1);
             if (!o->drum) {
                 len = fr_to_d(fr_sub(h->whole.e, h->whole.b)) * fpc * GATE;
@@ -114,10 +113,10 @@ void fl_sched_block(FlSched *s, uint32_t frames, FlRenderFn render, void *rctx)
         double end;
         if (bpm != s->base_bpm) { s->base_frame = s->frame; s->base_pos = s->pos; s->base_bpm = bpm; }   /* (a new tempo from here) */
         end = s->base_pos + (double)(s->frame + frames - s->base_frame) * cps / (double)s->rate;
-        const int64_t qe = (int64_t)ceil(end * FL_GRID);
+        const int64_t qe = (int64_t)fl_ceil(end * FL_GRID);
         while (s->q < qe) {
-            const int64_t c = s->q / FL_GRID, next = (c + 1) * FL_GRID, q1 = qe < next ? qe : next;
-            if (s->q == c * FL_GRID && s->pending >= 0) { s->live = s->pending; s->pending = -1; }   /* a cycle starts: the edit lands */
+            const int64_t c = s->q / FL_GRID, next = fl_mul64(c + 1, FL_GRID), q1 = qe < next ? qe : next;
+            if (s->q == next - FL_GRID && s->pending >= 0) { s->live = s->pending; s->pending = -1; }   /* a cycle starts: the edit lands */
             query(s, s->q, q1, cps);
             s->q = q1;
         }

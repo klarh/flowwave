@@ -2,10 +2,10 @@
  * flowwave: the pattern engine's queries. Written from Strudel's documented behaviour (strudel.cc technical manual); the
  * differential tests (tests/flow/) are what says it matches. */
 #include <string.h>
-#include <math.h>
 #include "fl_pat.h"
 
 int fl_rat_overflow;
+FL_MUL64_IMPL
 
 /* ---- the pool ---- */
 
@@ -341,19 +341,19 @@ double fl_time_rand(double x)
     /* Strudel's timeToRand: xorwise(trunc(frac(x / 300) * 2^29)), as JavaScript's 32-bit integer operations do it */
     double f = x / 300.0;
     int32_t s, t;
-    f = f - trunc(f);
-    s = (int32_t)trunc(f * 536870912.0);
+    f = f - fl_trunc(f);
+    s = (int32_t)fl_trunc(f * 536870912.0);
     t = (int32_t)((uint32_t)s << 13) ^ s;
     t = (t >> 17) ^ t;
     t = (int32_t)((uint32_t)t << 5) ^ t;
-    return fabs((double)(t % 536870912) / 536870912.0);
+    return fl_fabs((double)(t % 536870912) / 536870912.0);
 }
 
 static int q_degrade(const FPool *p, const FNode *n, FSpan s, FArena *a)
 {
     const int from = a->n;
     const double amount = fr_to_d(n->r);
-    const FRat off = fr_make(3 * (int64_t)n->i0, 10000);   /* mini '?': rand.early(0.0003 * seed) (Strudel 1.3's randOffset) */
+    const FRat off = fr_make(fl_mul64(3, n->i0), 10000);   /* mini '?': rand.early(0.0003 * seed) (Strudel 1.3's randOffset) */
     int i, o = from;
     if (fl_query(p, p->kids[n->kid0], s, a) < 0) return -1;
     for (i = from; i < a->n; i++) {

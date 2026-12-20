@@ -9,8 +9,11 @@ status = "target"          # the first (0.0.1 beta)
 # fm1_main.c is built apart, with the board support's include paths (platforms/fm1hw/build.sh)
 [build]
 groups = ["core", "audio", "fx", "ui", "plugin_image"]
-sources = ["platforms/fm1hw/fm1_rt.c"]
+sources = ["platforms/fm1hw/fm1_rt.c", "src/flow/fl_pat.c", "src/flow/fl_mini.c", "src/flow/fl_graph.c", "src/flow/fl_sched.c", "src/flow/fl_ui.c"]   # (flowwave: the Flow layer)
 [build.defines]
+FL_MAX_NODES = "192"               # flowwave: the pattern pools (x3: live, pending, free) and the query arena, for the RAM
+FL_MAX_KIDS = "384"
+FL_SCRATCH = "256"
 KREISEL_PX16 = ""                  # the canvas in RGB565, as the panel: half the memory
 K_FX_POOL_BYTES = "40960"          # the inserts' room (the delay line is 24 KB: 0.54 s at half rate)
 K_UNDO = "32"                      # the undo history's entries (D7: 256 B)

@@ -389,6 +389,22 @@ static void lcd_present(const GCanvas *cv)
 /* ---- audio ---- */
 #if KREISEL_FM1_AUDIO
 static KAudio audio;
+
+/* ---- flowwave: the Flow layer (src/flow). Its notes go to the audio from inside the render, between 32-frame slices; the
+ * editor's program changes are handed over with the audio interrupt masked. ---- */
+#ifndef FLOWWAVE
+#define FLOWWAVE 1
+#endif
+#if FLOWWAVE
+#include "../../src/flow/fl_ui.h"
+static FlSched fl_sched;
+static FlUi fl_ui;
+static uint8_t fl_on;
+static void fl_note(void *ctx, int t, int n, int vel, int on) { (void)ctx; k_audio_note(&audio, t, n, vel, on); }
+static void fl_render(void *ctx, uint32_t off, uint32_t n) { k_audio_render_s32(&audio, (int32_t *)ctx + 2u * off, n); }
+static void fl_lock(int l) { if (l) fm1_irq_mask(FM1_IRQ_ALNK0); else fm1_irq_unmask(FM1_IRQ_ALNK0); }
+static int fl_hook(KApp *a, const KAction *e) { (void)a; return fl_ui_action(&fl_ui, e); }
+#endif
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile uint8_t audio_on;          /* rendering; the load guard below turns it off */
 static volatile uint32_t audio_halves, audio_max_us, audio_over, audio_peak;
@@ -429,6 +445,10 @@ void fm1_alnk0_irq(void)                   /* via isr_alnk0 (bsp/chip/fm1_isr.S)
         } else if (audio_on) {
 #if FELUCCA_UAC
             uac_render_start();                              /* (the USB audio input: its ring primed for this render) */
+#endif
+#if FLOWWAVE
+            if (fl_on) fl_sched_block(&fl_sched, HALF_FRAMES, fl_render, o);   /* (k_audio_render_s32 in slices, Flow's notes between) */
+            else
 #endif
             k_audio_render_s32(&audio, o, HALF_FRAMES);     /* L,R interleaved, 24-bit left-justified, ceiling 2^22 */
             if (audio_fade < 65536u) {                       /* the first ~0.1 s faded in: no step on the speaker */
@@ -1293,6 +1313,15 @@ static void app_main(void)
         int clean = !guard.failed && !(kdiag.reset & 4u) && kdiag.prev_why != 1u;
         ks_boot(clean, home_held);
     }
+#if FLOWWAVE
+    /* Flow: over the song just loaded (its sounds), drawing on the UI's own canvas. Before the audio starts. */
+    fl_sched_init(&fl_sched, AUDIO_RATE, fl_note, NULL);
+    if (fl_ui_init(&fl_ui, &app, &fl_sched, NULL, (GCanvas *)ui_draw_canvas())) {
+        fl_ui.lock = fl_lock;
+        k_flow_hook = fl_hook;
+        fl_on = 1;
+    }
+#endif
 #if KREISEL_FM1_AUDIO
     KSTAGE(KS_AUDIO);
     if (audio_enabled) {
@@ -1426,6 +1455,10 @@ static void app_main(void)
                     audio_pk[0] = audio_pk[1] = 0;
                     k_set_out_peak(&app, (int)(pl > 32767u ? 32767u : pl), (int)(pr > 32767u ? 32767u : pr), now);
                     k_audio_take_peaks(&audio, &app, now, 0); }   /* (the tracks' meters: the header's has its own, above) */
+#endif
+#if FLOWWAVE
+                if (fl_on && fl_ui.active) busy = (uint32_t)fl_ui_draw(&fl_ui, now);   /* (1 while playing: drawn again at once) */
+                else
 #endif
                 busy = (uint32_t)ui_draw(&app, &cursor, now);
                 fm1_mark(5);

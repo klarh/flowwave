@@ -2,7 +2,6 @@
  * flowwave: the Flow screen (240 x 240) and its controls */
 #include <stdio.h>
 #include <string.h>
-#include <math.h>
 #include "fl_ui.h"
 #include "kreisel_engine.h"
 
@@ -47,7 +46,7 @@ void fl_ui_publish(FlUi *u)
     u->compile_failed = fl_sched_publish(u->sched, &u->proj, u->lock) < 0;
 }
 
-int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on))
+int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas *canvas)
 {
     int t;
     memset(u, 0, sizeof *u);
@@ -57,13 +56,15 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on))
     u->add_kind = FK_FAST;
     fl_project_init(&u->proj);
     k_theme(&u->th, K_THEME_DARK);
-    if (!g_init(&u->cv, W, H)) return 0;
+    if (canvas) u->cv = canvas;
+    else if (g_init(&u->own_cv, W, H)) u->cv = &u->own_cv;
+    else return 0;
     for (t = 0; t < FL_TRACKS && t < K_TRACKS; t++) out_follow(u, t);
     fl_ui_publish(u);
     return 1;
 }
 
-const GCanvas *fl_ui_canvas(const FlUi *u) { return &u->cv; }
+const GCanvas *fl_ui_canvas(const FlUi *u) { return u->cv; }
 
 static FlTrack *trk(FlUi *u) { return &u->proj.track[u->track]; }
 static FlNode *focused(FlUi *u) { return u->node < trk(u)->n ? &trk(u)->chain[u->node] : NULL; }
@@ -264,15 +265,15 @@ static void chip_label(const FlNode *n, char *b, int len)
 
 static void draw_header(FlUi *u, double pos)
 {
-    GCanvas *c = &u->cv;
+    GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     char b[32];
     g_fill(c, 0, 0, W, HEAD_H, t->surf);
     g_text(c, 6, 2, GF_S, "FLOW", t->theme);
     if (pos >= 0) {
-        const int beat = (int)floor((pos - floor(pos)) * 4.0);
+        const int beat = (int)fl_floor((pos - fl_floor(pos)) * 4.0);
         int i;
-        snprintf(b, sizeof b, "%ld", (long)floor(pos) + 1);
+        snprintf(b, sizeof b, "%ld", (long)fl_floor(pos) + 1);
         g_text(c, 52, 2, GF_S, b, t->text);
         for (i = 0; i < 4; i++) g_rrect(c, 84 + i * 9, 6, 6, 6, 3, i == beat ? t->accent : k_mix(t->surf, t->text, 25));
     } else g_text(c, 52, 2, GF_S, "STOP", t->dim);
@@ -283,7 +284,7 @@ static void draw_header(FlUi *u, double pos)
 
 static void draw_columns(FlUi *u)
 {
-    GCanvas *c = &u->cv;
+    GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     int tr;
     for (tr = 0; tr < FL_TRACKS; tr++) {
@@ -322,14 +323,14 @@ static void draw_columns(FlUi *u)
 static void draw_grid(FlUi *u, double pos)
 {
     static const char *const lanes[FL_LANES] = {"BD", "SD", "CH", "OH", "CP", "LT", "HT", "RIM"};
-    GCanvas *c = &u->cv;
+    GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     const FlNode *src = source(u);
     const int len = fl_pad_len(src), cw = 14, x0 = (W - 16 * cw) / 2, y = GRID_Y + 12, h = 24;
     const uint32_t hue = track_hue(u->track);
     int play = -1, i, held_to = -1;
     char b[32];
-    if (pos >= 0 && len > 0) play = (int)floor((pos - floor(pos)) * len);
+    if (pos >= 0 && len > 0) play = (int)fl_floor((pos - fl_floor(pos)) * len);
     if (src->kind == FK_BEAT) snprintf(b, sizeof b, "BEAT  LANE %s", lanes[clampi(src->p[1], 0, FL_LANES - 1)]);
     else snprintf(b, sizeof b, "PAD  %s %s%d", fl_scale_name(src->p[2]), "", src->p[1]);
     g_pix5(c, x0, GRID_Y, b, t->mid, 1);
@@ -365,7 +366,7 @@ static void draw_grid(FlUi *u, double pos)
 
 static void draw_code(FlUi *u)
 {
-    GCanvas *c = &u->cv;
+    GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     char code[256], line[64];
     const int n = fl_track_code(trk(u), code, sizeof code), x = 6, wmax = W - 12;
@@ -401,7 +402,7 @@ static void draw_cards(FlUi *u)
 {
     static const char *const step_names[4] = {"NOTE", "RATCHET", "LENGTH", "CHANCE"};
     static const char *const chance[4] = {"100%", "75%", "50%", "25%"};
-    GCanvas *c = &u->cv;
+    GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     const FlNode *n = focused(u), *src = source(u);
     int k;
@@ -443,7 +444,7 @@ int fl_ui_draw(FlUi *u, uint32_t now_ms)
         u->proj.bpm = (uint16_t)u->app->bpm;
         if (u->sched) u->sched->bpm = u->proj.bpm;
     }
-    g_clear(&u->cv, u->th.bg);
+    g_clear(u->cv, u->th.bg);
     draw_header(u, pos);
     draw_columns(u);
     draw_grid(u, pos);

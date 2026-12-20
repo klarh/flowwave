@@ -11,3 +11,5 @@ build_asan
 build_rel
 build_sim/
 tests/flow/node_modules/
+jieli-linux-toolchains-*.tar.xz
+fw-AC79_AIoT_SDK/
