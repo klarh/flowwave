@@ -728,6 +728,7 @@ void k_audio_sys_voices(int n) { g_syscap = n < 1 ? 1u : n > (int)(NVOICE * NPAR
 int k_audio_voices_on(void) { uint32_t q, j; int on = 0; for(q = 0; q < NPART; q++) for(j = 0; j < NVOICE; j++) on += trk[q].v[j].active && trk[q].v[j].stage != 4; return on; }
 void k_audio_voice_cap(int n) { g_vcap = n < 1 ? 1u : n > (int)NVOICE ? NVOICE : (uint32_t)n; }
 int k_audio_voice_cap_now(void) { return (int)g_vcap; }
+int k_audio_voices_track(int t) { uint32_t j; int on = 0; if(t < 0 || t >= NPART) return 0; for(j = 0; j < NVOICE; j++) on += trk[t].v[j].active && trk[t].v[j].stage != 4; return on; }   /* (flowwave: the console's `flow`) */
 static uint32_t trk_nvoice(void) { return NVOICE; }
 
 /* the voices a part plays now: the device's (g_vcap, the load guard's), an engine's own cap (poly; 1 is a mono engine), and what

@@ -407,7 +407,7 @@ static int fl_hook(KApp *a, const KAction *e) { (void)a; return fl_ui_action(&fl
 #endif
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile uint8_t audio_on;          /* rendering; the load guard below turns it off */
-static volatile uint32_t audio_halves, audio_max_us, audio_over, audio_peak;
+static volatile uint32_t audio_halves, audio_max_us, audio_over, audio_peak, audio_last_us, sync_last_us;
 static volatile uint32_t audio_pk[2];        /* the header's meter: left and right peaks since the main loop last took them, 0..32767 */
 static volatile uint32_t tone_half;          /* console `tone N`: a square of period 2N frames straight to the I2S (tests the output path), 0 = off */
 static uint32_t tone_ph;
@@ -499,6 +499,7 @@ void fm1_alnk0_irq(void)                   /* via isr_alnk0 (bsp/chip/fm1_isr.S)
         dt = fm1_ticks() - t0;
         us = dt / FM1_TICKS_PER_US;
         audio_halves++;
+        audio_last_us = us;
         if (us > audio_max_us)
             audio_max_us = us;
         /* The load guard. A half over 90 % of its time: one voice a track fewer (k_audio_voice_cap), at most one step every
@@ -1424,6 +1425,7 @@ static void app_main(void)
             fm1_irq_unmask(FM1_IRQ_ALNK0);
             k_io_send_audio(&audio);           /* the sequencer's notes out over USB MIDI (its ring: no lock) */
             us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+            sync_last_us = us;
             if (us > sync_max_us)
                 sync_max_us = us;
             if (app.playing && playhead >= 0) { /* the sample clock is the playhead while sound runs */

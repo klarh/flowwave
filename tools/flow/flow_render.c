@@ -15,7 +15,8 @@
 
 #define RATE 44117u
 #define HALF 256u
-#define SECONDS 16
+#define SECONDS 22
+#define STOP_AT 16     /* PLAY pressed again here: the rest should fall silent */
 
 static KApp app;
 static KAudio audio;
@@ -28,6 +29,7 @@ static Held held[FL_TRACKS][128];
 static int bad, ons[FL_TRACKS], offs[FL_TRACKS], max_poly[FL_TRACKS], poly[FL_TRACKS];
 static uint64_t last_on[FL_TRACKS][128];
 static int fast_retrig, stuck, stray_off;
+static int32_t stopped_peak;
 
 static void note(void *ctx, int t, int n, int vel, int on)
 {
@@ -100,6 +102,7 @@ int main(int argc, char **argv)
                 fl_sched_publish(&sched, &proj, NULL);
                 edits = step + 1u;
             }
+            if (ms >= STOP_AT * 1000u) sched.playing = 0;
             fl_sched_pump(&sched, NULL);
             k_audio_sync(&audio, &app);
             rng = rng * 1103515245u + 12345u;
@@ -108,6 +111,8 @@ int main(int argc, char **argv)
         fl_sched_block(&sched, HALF, render, buf);
         now_frame += HALF;
         for (i = 0; i < (int)(HALF * 2); i++) { const int16_t s16 = (int16_t)(buf[i] >> 8); fwrite(&s16, 2, 1, f); }
+        if (now_frame > (STOP_AT + 3u) * (uint64_t)RATE)   /* 3 s after the stop: the loudest sample */
+            for (i = 0; i < (int)(HALF * 2); i++) { const int32_t a = buf[i] < 0 ? -buf[i] : buf[i]; if (a > stopped_peak) stopped_peak = a; }
         for (t = 0; t < FL_TRACKS; t++)   /* stuck: a synth note held over a cycle (2 s at 120 BPM) */
             for (k = 0; k < 128; k++)
                 if (held[t][k].n && now_frame - held[t][k].on_frame > 2u * RATE && !k_engine_at(app.sound[t])->drum) {
@@ -120,6 +125,7 @@ int main(int argc, char **argv)
         printf("track %d: %d ons, %d offs, most at once %d\n", t + 1, ons[t], offs[t], max_poly[t]);
     printf("retriggers < 20 ms: %d, stuck: %d, offs without ons: %d, dropped: %u, late: %u, longest pump gap %u ms -> %s\n",
            fast_retrig, stuck, stray_off, sched.dropped, sched.late, sched.gap_max_ms, out);
-    bad = fast_retrig || stuck || stray_off || sched.dropped;
+    printf("stopped (3 s after): peak %.1f dBFS\n", stopped_peak ? 20.0 * __builtin_log10(stopped_peak / 4194304.0) : -999.0);
+    bad = fast_retrig || stuck || stray_off || sched.dropped || stopped_peak > 4194304 / 1000;   /* (-60 dBFS) */
     return bad;
 }

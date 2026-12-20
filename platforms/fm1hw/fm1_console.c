@@ -396,6 +396,33 @@ static void con_plug_n(const char *p, int on, int erase)   /* plugoff N, plugon 
     con_end();
 }
 
+#if FLOWWAVE
+/* `flow`: live figures, to sample from the computer (what sounds now, the scheduler's state, the latest timings) */
+static void con_flow(void)
+{
+    int t, k, held = 0;
+    for (t = 0; t < FL_TRACKS; t++) for (k = 0; k < 128; k++) held += fl_sched.held[t][k];
+    con_puts("flow");
+    con_kv("running", fl_sched.running);
+    con_kv("ahead", fl_sched.nahead);
+    con_kv("queued", fl_sched.nev);
+    con_kv("held", held);
+    con_kv("voices", k_audio_voices_on());
+    for (t = 0; t < K_TRACKS; t++) {
+        char v[3] = {'v', (char)('1' + t), 0}, pk[4] = {'p', 'k', (char)('1' + t), 0};
+        con_kv(v, k_audio_voices_track(t));
+        con_kv(pk, (int32_t)audio.pk_trk[t]);
+    }
+    con_kv("out_l", (int32_t)audio_pk[0]);
+    con_kv("out_r", (int32_t)audio_pk[1]);
+    con_kv("audio_us", (int32_t)audio_last_us);
+    con_kv("sync_us", (int32_t)sync_last_us);
+    con_kv("late", (int32_t)fl_sched.late);
+    con_kv("vcap", k_audio_voice_cap_now());
+    con_puts("\r\n");
+}
+#endif
+
 static void con_stat(void)
 {
     uint32_t n = prof_n;
@@ -561,6 +588,10 @@ static void con_exec(const char *p)
     }
     if (con_word(&p, "stat"))
         con_stat();
+#if FLOWWAVE
+    else if (con_word(&p, "flow"))
+        con_flow();
+#endif
     else if (con_word(&p, "page"))
         con_page(p);
     else if (con_word(&p, "track")) {

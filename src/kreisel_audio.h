@@ -206,6 +206,7 @@ int k_audio_scope(int8_t *dst, int n);
 void k_audio_song_follow(const KAudio *audio, KApp *app);
 void k_audio_sys_voices(int n);   /* the voices of all the tracks together (K_SYS_VOICES at the start): past it the oldest gives way */
 int k_audio_voices_on(void);      /* the voices sounding now, every track's */
+int k_audio_voices_track(int t);   /* the voices sounding on one track (flowwave diagnostics) */
 void k_audio_render(KAudio *audio, float *stereo, size_t frames);
 /* The same without float: interleaved stereo int32, 24-bit LEFT-justified as the FM-1's I2S wants it: full scale is 2^22
  * (32767 << 7: -6 dBFS, as Felucca's OUT_SCALE) and the sample is the output word as it is, all 22 bits used (the mix runs in
