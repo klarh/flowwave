@@ -87,6 +87,8 @@ int fl_sched_publish(FlSched *s, const FlProject *p, void (*lock)(int on));
 int fl_sched_publish_q(FlSched *s, const FlProject *p, int32_t quant);
 /* a key played live on an instrument: a start held until its end (on 0); sent at the next slice, playing or not */
 void fl_sched_live(FlSched *s, void (*lock)(int on), int inst, int note, int vel, int on, int drum);
+/* a step heard as it is edited: a start of ms, with the step's locks (tag: piece * 16 + step + 1 of `line`; 0 none); playing or not */
+void fl_sched_preview(FlSched *s, void (*lock)(int on), int inst, int note, int drum, uint32_t ms, int line, int tag);
 /* the main loop, often (every pass; at least every FL_AHEAD_MS / 2): start, stop, edits, the queries ahead. lock as above. */
 void fl_sched_pump(FlSched *s, void (*lock)(int on));
 /* the audio thread: render n frames through render(ctx, offset, frames) after the notes due before each slice */

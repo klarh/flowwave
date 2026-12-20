@@ -187,6 +187,16 @@ void fl_sched_live(FlSched *s, void (*lock)(int on), int inst, int note, int vel
     lk(lock, 0);
 }
 
+void fl_sched_preview(FlSched *s, void (*lock)(int on), int inst, int note, int drum, uint32_t ms, int line, int tag)
+{
+    FlEv *e;
+    if (inst < 0 || inst >= FL_INSTR || note < 0 || note > 127 || line < 0 || line >= FL_LINES) return;
+    lk(lock, 1);
+    e = queue(s, s->frame, drum ? 0u : (uint32_t)((uint64_t)ms * s->rate / 1000u) + 1u, inst, note, 100, 1, drum);
+    if (e) { e->line = (uint8_t)line; e->tag = (uint8_t)tag; }
+    lk(lock, 0);
+}
+
 /* a step's locks, from its tag (piece * 16 + step + 1); NULL: none */
 static const uint8_t *step_locks(const FlSched *s, int line, int tag)
 {

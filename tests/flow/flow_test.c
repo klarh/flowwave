@@ -246,6 +246,13 @@ static void test_sched_more(void)
     fl_sched_live(&sch, NULL, 2, 60, 0, 0, 0);
     run(&sch, 500);
     CHECK(c.n_off[2] == 1, "live: %d offs after the key", c.n_off[2]);
+    /* a step heard as it is edited (stopped): its locks, its end after the time given */
+    memset(&c, 0, sizeof c); seen_lk_n = 0; seen_lk = NULL;
+    fl_sched_preview(&sch, NULL, 1, 48, 0, 100, 1, 0 * FL_STEPS + 4 + 1);
+    run(&sch, 2400);   /* (50 ms) */
+    CHECK(c.n_on[1] == 1 && c.n_off[1] == 0 && seen_lk && seen_lk[2] == 150, "preview: %d on %d off, locks %s", c.n_on[1], c.n_off[1], seen_lk ? "seen" : "not seen");
+    run(&sch, 4800);   /* (past 100 ms) */
+    CHECK(c.n_off[1] == 1, "preview: %d offs after its time", c.n_off[1]);
 }
 
 int main(void)

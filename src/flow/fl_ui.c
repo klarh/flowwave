@@ -261,6 +261,38 @@ static void step_clear(FlStep *s)
     *s = t.step[0];
 }
 
+/* ---- what an edit is heard as ---- */
+
+#define PREVIEW_MS 250u
+static int stopped(const FlUi *u) { return !u->sched || !u->sched->running; }
+
+/* a Pad's step, as it will sound (its chord, its locks), cut short; a Beat's lane hit (its step's locks when step >= 0) */
+static void preview(FlUi *u, int step, int lane)
+{
+    const FlLine *l = ln(u);
+    const FlPiece *P = pc(u);
+    const int tag = step >= 0 ? u->piece[u->line] * FL_STEPS + step + 1 : 0;
+    if (!u->sched || l->mute) return;
+    if (l->kind == FK_BEAT) {
+        if (lane >= 0 && lane < FL_LANES) fl_sched_preview(u->sched, u->lock, l->inst, lane, 1, 0, u->line, tag);
+        return;
+    }
+    {
+        const FlStep *s = &P->step[step];
+        const FlOut o = {0, 0, l->inst, (uint8_t)l->scale, (uint8_t)l->key, (uint8_t)l->oct};
+        const uint32_t step_ms = (uint32_t)(240000u / (u->proj.bpm ? u->proj.bpm : 120) / (P->len ? P->len : 16)) * (s->len ? s->len : 1);
+        int k;
+        if (!s->on) return;
+        for (k = -1; k < FL_CHORD; k++) {
+            const int deg = k < 0 ? s->deg : s->chord[k];
+            FVal v = {0, FV_DEGREE, 100, 0};
+            if (deg == FL_NO_NOTE) continue;
+            v.n = (int16_t)deg;
+            fl_sched_preview(u->sched, u->lock, l->inst, fl_out_note(&o, v), 0, step_ms < PREVIEW_MS ? step_ms : PREVIEW_MS, u->line, tag);
+        }
+    }
+}
+
 static void key_step(FlUi *u, int id)
 {
     FlLine *l = ln(u);
@@ -269,13 +301,16 @@ static void key_step(FlUi *u, int id)
     if (l->kind == FK_BEAT) {
         int *lane = &u->lane[u->line];
         if (id < 16) {
-            if (id < P->len) { P->lane[*lane] ^= (uint16_t)(1u << id); u->cursor = id; fl_ui_publish(u); }
+            if (id < P->len) {
+                P->lane[*lane] ^= (uint16_t)(1u << id); u->cursor = id; fl_ui_publish(u);
+                if (stopped(u) && (P->lane[*lane] >> id & 1u)) preview(u, id, *lane);   /* (playing: the next pass says it) */
+            }
             return;
         }
         if (b <= BK_T1C) piece_keys(u, b);
-        else if (u->shift && b == BK_P2B) *lane = 7;                                       /* RIM */
+        else if (u->shift && b == BK_P2B) { *lane = 7; if (stopped(u)) preview(u, -1, *lane); }   /* RIM */
         else if (u->shift && b == BK_T2C) { P->lane[*lane] = 0; fl_ui_publish(u); }        /* the lane cleared */
-        else if (b >= BK_P1A && b <= BK_P2B) *lane = b - BK_P1A;
+        else if (b >= BK_P1A && b <= BK_P2B) { *lane = b - BK_P1A; if (stopped(u)) preview(u, -1, *lane); }   /* (its sound, in this kit) */
         return;
     }
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
@@ -284,6 +319,7 @@ static void key_step(FlUi *u, int id)
         else if (s->on && s->deg == id) s->on = 0;
         else { s->on = 1; s->deg = (int8_t)id; }
         fl_ui_publish(u);
+        preview(u, u->cursor, -1);   /* (a note on or changed: heard at once; off: nothing) */
         return;
     }
     switch (b) {
