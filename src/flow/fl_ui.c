@@ -327,21 +327,18 @@ int fl_ui_key_level(FlUi *u, int id)
     const int len = fl_pad_len(src), beat = src->kind == FK_BEAT;
     const int lane = clampi(src->p[1], 0, FL_LANES - 1);
     if (!u->active) return -1;
-    if (id < 16) {   /* a step: on 3/4, off dark but the beats' 1/4; the step playing turned over */
-        const double pos = u->sched ? u->sched->shown_pos : -1;
+    if (id < 16) {   /* a step: lit when on, dark when off; the step playing turned over */
+        const double pos = u->sched ? fl_sched_shown(u->sched) : -1;
         const int on = id < len && (beat ? (src->u.lane[lane] >> id) & 1u : src->u.step[id].on);
         int play = -1;
         if (id >= len) return 0;
         if (pos >= 0 && len > 0) play = (int)fl_floor((pos - fl_floor(pos)) * len);
         if (!beat && id == u->held_step) return FULL;
         if (id == play) return on ? 0 : FULL;
-        return on ? FULL * 3 / 4 : (id & 3) == 0 ? FULL / 4 : 0;
+        return on ? FULL : 0;
     }
     id -= 16;
-    if (beat) {   /* the lanes: the one in hand full, the others with hits a quarter */
-        if (id >= FL_LANES) return 0;
-        return id == lane ? FULL : src->u.lane[id] ? FULL / 4 : 0;
-    }
+    if (beat) return id == lane ? FULL / 2 : 0;   /* the lane in hand (half: a choice, not a step) */
     if (u->held_step >= 0)   /* a Pad step held: the black keys are its alternation */
         return src->u.step[u->held_step].alt_on ? FULL : FULL / 4;
     return 0;
@@ -464,7 +461,7 @@ static void draw_cards(FlUi *u)
 
 int fl_ui_draw(FlUi *u, uint32_t now_ms)
 {
-    const double pos = u->sched ? u->sched->shown_pos : -1;
+    const double pos = u->sched ? fl_sched_shown(u->sched) : -1;
     (void)now_ms;
     hue_app = u->app;
     if (u->app->bpm >= 40 && u->app->bpm != u->proj.bpm) {   /* (the tempo set on Fune's pages) */

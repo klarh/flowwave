@@ -56,6 +56,43 @@ tools/flow/session.sh "knob sel 1" "key 0 down" "knob k1 2" "shot build/shots/a.
 Console commands: `btn NAME` (octdn octup fx sel env lfo edit glo home save arp seq play rec), `knob sel|algo|k1..k4|presets
 DELTA`, `key ID down|up` (0..15 white, 16..26 black), `home down|up`, `shot FILE` (paths under 128 characters).
 
+## How timing works
+
+The rules, so nothing in Flow can stall the sound or leave a note hanging:
+
+1. **No pattern work in the audio interrupt.** `fl_sched_pump()` runs in the main loop. It queries the patterns ahead of
+   the sound into a list of notes in cycle time. Each note carries its start, its length and its cycle.
+2. **The interrupt only sends notes.** Each 256-frame block (5.8 ms at 44117 Hz), `fl_sched_block()` takes the notes
+   due in the block, turns their times into frames and sends them between 32-frame slices. 32 frames is Fune's control
+   block, so a note can't land any finer anyway. Its work grows with the number of notes due in the block, nothing else.
+3. **A note owns its end.** The note-off is queued when the note-on actually sounds, at on + length. An off can never
+   come before its on. Fune plays one voice per pitch, so overlapping notes of the same pitch are counted. The off goes
+   to Fune only when the last of them ends. Drum hits have no offs and aren't counted.
+4. **The look-ahead adapts.** The pump measures the gaps between its own calls. It stays at least `FL_AHEAD_MS`
+   (250 ms) ahead, or twice the longest recent gap, up to 2 s. On the FM-1, a pass of the main loop includes a full
+   redraw and the LCD transfer.
+5. **Late notes are skipped, never bunched.** A note found more than `FL_LATE_MS` (40 ms) late is dropped and counted.
+6. **Edits land on the next bar.** An edit is compiled in the main loop and waits as "pending". If the pump has
+   already queried past the next bar line, it throws away the not-yet-due notes from that bar on and queries them
+   again with the new program. So a long look-ahead never delays an edit by a bar.
+7. **Shared state is small and locked.** The lock (on the FM-1, the audio interrupt masked) is held only to move a chunk
+   of notes into the list, to read the position, and at start and stop. It is never held for a query or a compile. The
+   playhead shown on screen is a single 32-bit value, which is always read whole.
+
+Checks:
+- `build/sim/flow_render [OUT.wav] [--loop-ms N]` renders 16 s through Fune's real audio as the FM-1 runs it. That
+  includes an edit on track 4 every 400 ms while it plays, and a main loop that takes up to N ms a pass. It writes a WAV
+  and fails on stuck notes, bunched retriggers, offs without ons, or dropped notes. ctest runs it at 600 ms.
+- On the device, the USB console's `stat` reports:
+  - `flow_late`, `flow_dropped` and `flow_gap_max_ms`;
+  - Fune's audio figures: `audio_max_us` (the longest block, out of a 5.8 ms budget), `audio_offs` (times the load
+    guard cut the sound).
+
+The load guard is Fune's own. When a block runs over 90 % of its time, the guard takes a voice away from each track.
+If the block is still over budget at one voice per track, it mutes the sound for 2 s. If the guard is acting
+(`audio_offs` > 0, a high `audio_max_us`), the cause is the engines' load, not Flow's timing. Use a lighter sound or
+fewer overlapping notes.
+
 ## Controls (Flow)
 
 | Control | Does |
@@ -63,8 +100,8 @@ DELTA`, `key ID down|up` (0..15 white, 16..26 black), `home down|up`, `shot FILE
 | SELECT encoder | the focus: along a track's chain, then on to the next track (each chain ends in "+") |
 | ALGORITHM encoder | the focused node's kind. On "+" it adds a transform; on a transform, "-" removes it; on the source, PAD or BEAT |
 | K1..K4 | the focused node's values. With a white key held, that step's NOTE, RATCHET, LENGTH, CHANCE |
-| white keys | the source's 16 steps: tap to toggle, hold and turn a knob to shape the step |
-| black keys | on a BEAT, the lane in hand (the first eight). On a PAD with a step held, alternation on/off |
+| white keys | the source's 16 steps: tap to toggle, hold and turn a knob to shape the step. Lit: the step is on; the playing step flips |
+| black keys | on a BEAT, the lane in hand (the first eight; it is lit at half). On a PAD with a step held, alternation on/off |
 | OCT- / OCT+ | the PAD's octave |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |

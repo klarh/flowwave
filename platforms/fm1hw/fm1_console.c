@@ -426,6 +426,11 @@ static void con_stat(void)
     con_kv("audio_same_half", (int32_t)audio_same_half);
     con_kv("vcap", k_audio_voice_cap_now());                /* the voices a track may take now (the load guard thins them) */
     con_kv("audio_offs", (int32_t)audio_offs);             /* the times the sound had to pause */
+#if FLOWWAVE
+    con_kv("flow_late", (int32_t)fl_sched.late);           /* notes skipped: the main loop fell behind */
+    con_kv("flow_dropped", (int32_t)fl_sched.dropped);     /* notes that did not fit */
+    con_kv("flow_gap_max_ms", (int32_t)fl_sched.gap_max_ms);   /* the longest main-loop pass */
+#endif
 #endif
     con_kv("audio_halves", (int32_t)diag_audio(1));
     con_kv("audio_over", (int32_t)diag_audio(2));

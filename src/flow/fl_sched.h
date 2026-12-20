@@ -3,7 +3,10 @@
  *   The main loop (fl_sched_pump): queries the live program a little ahead of the sound (FL_AHEAD_MS), into a list of events
  *   in cycle time; starts and stops; swaps in a newly compiled program at the next cycle boundary (an edit made after that
  *   boundary was queried rewinds to it: never a glitch, never a cycle late).
- *   The audio (fl_sched_block): takes the events due in its block, turns them into frames, sends them between 32-frame slices.
+ *   The audio (fl_sched_block): takes the notes due in its block, turns them into frames, sends them between 32-frame slices.
+ *   A note is one event (its start and its length): its end is queued when it starts, so an end never comes before its start.
+ *   Ahead: at least FL_AHEAD_MS, and twice the longest recent gap between pumps (a slow main loop: further ahead), at most
+ *   FL_AHEAD_MAX_MS. A note found late by over FL_LATE_MS is skipped (counted), never sent in a bunch.
  *   No pattern query ever runs in the audio interrupt (on the FM-1 a query of four full tracks outran the 5.8 ms block).
  * Three programs: the live one, a pending one (waiting for the boundary) and a free one (the editor compiles into it). */
 #ifndef FL_SCHED_H
@@ -11,10 +14,13 @@
 #include <stdint.h>
 #include "fl_graph.h"
 
-#define FL_QUEUE 256        /* notes waiting for their frame (ons and offs), and the same again queried ahead */
+#define FL_QUEUE 256        /* notes waiting for their frame (starts and ends) */
+#define FL_AHEAD_N 512      /* notes queried ahead */
 #ifndef FL_AHEAD_MS
-#define FL_AHEAD_MS 250     /* how far ahead the main loop queries: longer than its longest pass (a full redraw) */
+#define FL_AHEAD_MS 250     /* how far ahead the main loop queries, at least */
 #endif
+#define FL_AHEAD_MAX_MS 2000
+#define FL_LATE_MS 40       /* a note this late is skipped */
 #ifndef FL_SCRATCH
 #define FL_SCRATCH 512     /* the events one track's query can give at once */
 #endif
@@ -22,18 +28,20 @@
 
 typedef void (*FlNoteFn)(void *ctx, int track, int note, int vel, int on);
 
-typedef struct { uint64_t frame; int16_t note; uint8_t track, vel, on; } FlEv;
-typedef struct { double t; int32_t src; int16_t note; uint8_t track, vel, on; } FlAhead;   /* t in cycles; src: its onset's cycle */
+typedef struct { uint64_t frame; uint32_t len; int16_t note; uint8_t track, vel, on, drum; } FlEv;   /* len: frames (a start) */
+typedef struct { double t, len; int32_t src; int16_t note; uint8_t track, vel, drum; } FlAhead;   /* t, len in cycles; src: its cycle */
 
 typedef struct {
     FlProgram prog[3];
     int live, pending;                 /* indices (the main loop's); pending -1: none */
     /* the main loop's */
     int64_t q;                         /* the query cursor, in grid units: [q / FL_GRID ...) not yet queried */
-    FlAhead stage[FL_QUEUE];           /* one chunk's events, before they go to `ahead` */
+    FlAhead stage[FL_SCRATCH];         /* one chunk's notes, before they go to `ahead` */
+    uint64_t pump_frame;               /* the audio's frame at the last pump (its gaps: how far ahead to look) */
+    uint32_t gap_frames;               /* the longest recent gap, decaying */
     FHap scratch[FL_SCRATCH];
     /* shared (changed under the lock) */
-    FlAhead ahead[FL_QUEUE];           /* queried, not yet due */
+    FlAhead ahead[FL_AHEAD_N];         /* queried, not yet due */
     int nahead;
     /* the audio's */
     uint32_t rate;
@@ -47,13 +55,18 @@ typedef struct {
     uint16_t base_bpm;
     FlEv ev[FL_QUEUE];
     int nev;
-    uint8_t held[FL_TRACKS][128];      /* notes sounding (a count each), let go at stop */
+    uint8_t held[FL_TRACKS][128];      /* synth notes sounding (a count each: Fune plays one voice a pitch, its end sent at 0) */
     uint64_t firing;                   /* the frame of the note being sent (for the note callback: MIDI out, tests) */
-    volatile double shown_pos;         /* for the UI: the position, -1 stopped */
-    volatile uint32_t dropped;         /* events that did not fit (queue or arena) */
+    volatile int32_t shown_q;          /* for the UI: the position in grid units (one 32-bit store: never torn), -1 stopped */
+    volatile uint32_t dropped;         /* notes that did not fit (a queue or the arena) */
+    volatile uint32_t late;            /* notes skipped: found over FL_LATE_MS late */
+    volatile uint32_t gap_max_ms;      /* the longest gap between pumps seen */
     FlNoteFn note;
     void *ctx;
 } FlSched;
+
+/* the position for the UI, in cycles; -1 stopped */
+static inline double fl_sched_shown(const FlSched *s) { const int32_t q = s->shown_q; return q < 0 ? -1.0 : q / (double)FL_GRID; }
 
 void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx);
 /* the editor: compile into the free program and hand it over (lock: what keeps the audio out while the indices change;
