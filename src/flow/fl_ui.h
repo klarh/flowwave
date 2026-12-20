@@ -43,5 +43,8 @@ int fl_ui_action(FlUi *u, const KAction *e);
 int fl_ui_draw(FlUi *u, uint32_t now_ms);
 const GCanvas *fl_ui_canvas(const FlUi *u);
 void fl_ui_publish(FlUi *u);   /* compile and hand the project to the scheduler */
+/* a key's light while Flow has the screen, 0..64 (Fune's levels); -1: not Flow's (Fune lights it). Keys as KAction ids:
+ * 0..15 white (the steps), 16..26 black (a Beat's lanes; a held Pad step's alternation) */
+int fl_ui_key_level(FlUi *u, int id);
 
 #endif

@@ -275,6 +275,7 @@ int main(int argc,char **argv){
         sdl_console_poll(&app,audio_dev?&audio:NULL,SDL_GetTicks());   /* (a script's commands: --console) */   /* (what came in, before the frame's tick) */
         sdl_ioconf_sync(&app,data_dir);   /* (the Connect tab changed something: io.conf follows) */
         k_tick(&app,SDL_GetTicks());
+        flow_host_pump();
         sdl_link_poll(&app);   /* (before k_audio_sync: a PLAY here reaches the session before the audio starts it) */
 #if K_WITH_SAMPLES
         sdl_sampler_tick(&app);

@@ -37,6 +37,13 @@ static inline FRat fr_make(int64_t n, int64_t d)
     int64_t g;
     if (d == 0) { fl_rat_overflow = 1; d = 1; }
     if (d < 0) { n = -n; d = -d; }
+    if (n >= -INT32_MAX && n <= INT32_MAX && d <= INT32_MAX) {   /* the usual case: 32-bit division (64-bit is a library call) */
+        uint32_t x = (uint32_t)(n < 0 ? -n : n), y = (uint32_t)d;
+        while (y) { const uint32_t t = x % y; x = y; y = t; }
+        if (x > 1) { r.n = (int32_t)n / (int32_t)x; r.d = (int32_t)d / (int32_t)x; }
+        else { r.n = (int32_t)n; r.d = (int32_t)d; }
+        return r;
+    }
     g = fl_gcd64(n, d);
     if (g > 1) { n /= g; d /= g; }
     while (n > INT32_MAX || n < -INT32_MAX || d > INT32_MAX) {   /* too fine: halve the resolution (never on sane patterns) */

@@ -1041,6 +1041,13 @@ static void leds_update(uint32_t now)
     for (i = 0; i < NNOTE; i++) {
         const int id = key_id[i], glo = k_glo_key_level(&app, id);
         if (glo >= 0) { aim[14u + i] = (uint8_t)glo; continue; }   /* GLO held: the scenes, the mutes and solos (k_glo_key_level; the keys held too) */
+#if FLOWWAVE
+        if (fl_on && fl_ui.active) {   /* Flow's screen: its steps and lanes (fl_ui_key_level), a key held lit */
+            const int fl = fl_ui_key_level(&fl_ui, id);
+            aim[14u + i] = (uint8_t)((notes_down & (1u << i)) ? LV_FULL : fl > 0 ? (uint32_t)fl : 0u);
+            continue;
+        }
+#endif
         if ((notes_down & (1u << i)) && !arp_on) { aim[14u + i] = LV_FULL; continue; }   /* (the arp on: the keys follow the note it plays, not the ones held) */
         if (drum && id < K_STEPS) {
             const int on = k_key_lit(&app, id);
@@ -1387,6 +1394,9 @@ static void app_main(void)
         midi_service();
         cdc_task();                             /* the USB serial console */
         k_tick(&app, now);
+#if FLOWWAVE
+        if (fl_on) fl_sched_pump(&fl_sched, fl_lock);   /* the pattern queries, ahead of the sound (never in the interrupt) */
+#endif
 #if KREISEL_FM1_AUDIO
         if (audio_enabled && audio_on) {
             int playhead;

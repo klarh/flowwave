@@ -36,6 +36,8 @@ void flow_host_audio(SDL_AudioDeviceID d, KAudio *a, uint32_t rate)
 
 int flow_host_active(void) { return on && ui.active; }
 
+void flow_host_pump(void) { if (on) fl_sched_pump(&sched, ui.lock); }
+
 const GCanvas *flow_host_draw(uint32_t now_ms, int *busy)
 {
     const int b = fl_ui_draw(&ui, now_ms);

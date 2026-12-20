@@ -136,7 +136,7 @@ static FlProject proj;
 static void run(FlSched *s, uint32_t frames)   /* in blocks of 500 frames (96000 a cycle at 120 BPM and 48 kHz: 192 of them) */
 {
     uint32_t done = 0;
-    while (done < frames) { fl_sched_block(s, 500, render, NULL); done += 500; }
+    while (done < frames) { fl_sched_pump(s, NULL); fl_sched_block(s, 500, render, NULL); done += 500; }
 }
 
 static void test_sched(void)
