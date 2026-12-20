@@ -1516,6 +1516,30 @@ static void lock_off(KAudio *a, int t)
     a->ov_at[t] = 0xFF; a->ov_mask[t] = 0; a->ov_gain[t] = 0;
     memset(a->ov_lmask[t], 0, sizeof a->ov_lmask[t]);
 }
+void k_audio_flow_locks(KAudio *a, int t, int note, const uint8_t *lk)
+{
+    int k;
+    if(t < 0 || t >= K_TRACKS) return;
+    if(a->ov_at[t] != 0xFF) lock_off(a, t);
+    if(!lk || a->sound[t] == K_SOUND_FALLBACK) return;
+    a->ov_at[t] = 0xFE;   /* (not a step of Fune's) */
+    for(k = 0; k < 4; ++k) {
+        if(lk[k] > 200) continue;
+        if(is_drum(a->sound[t])) {   /* the kit's values 10 .. 13 for the lane struck */
+            const int ln = note & (K_LANES - 1);
+            a->ov_lmask[t][ln] |= (uint16_t)(1u << (10 + k));
+            a->ov_lval[t][ln][10 + k] = (int16_t)((lk[k] * 127 + 100) / 200);
+        } else {
+            const KEngine *e = k_plugin_at(a->sound[t])->desc;
+            int p, v;
+            if(!e || (p = e->macro[k]) >= e->nparams || p >= K_ENGINE_PARAMS) continue;
+            v = e->edit[p].min + ((e->edit[p].max - e->edit[p].min) * lk[k] + 100) / 200;
+            a->ov_mask[t] |= 1u << p;
+            a->ov_val[t][p] = (int16_t)v;
+        }
+    }
+}
+
 /* the locks of step at of track t in force from now (those of the step before let go) */
 static void lock_apply(KAudio *a, int t, int at)
 {

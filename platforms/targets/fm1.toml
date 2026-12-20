@@ -11,8 +11,8 @@ status = "target"          # the first (0.0.1 beta)
 groups = ["core", "audio", "fx", "ui", "plugin_image"]
 sources = ["platforms/fm1hw/fm1_rt.c", "src/flow/fl_pat.c", "src/flow/fl_mini.c", "src/flow/fl_graph.c", "src/flow/fl_sched.c", "src/flow/fl_ui.c"]   # (flowwave: the Flow layer)
 [build.defines]
-FL_MAX_NODES = "512"               # flowwave: the pattern pools (x2: live and the one compiled into); 8 dense random lines
-FL_MAX_KIDS = "640"                #   need at most ~504 nodes and ~508 kids (avg 228)
+FL_MAX_NODES = "640"               # flowwave: the pattern pools (x2: live and the one compiled into); 8 dense random lines
+FL_MAX_KIDS = "800"                #   with chords, conditions and 3 perform keys held need at most ~600 nodes, ~640 kids
 FL_SCRATCH = "160"                 # flowwave: one line's events from one query (a 16th of a cycle)
 FL_QUEUE = "128"                   # flowwave: notes due in a block and the ends waiting
 FL_AHEAD_N = "384"                 # flowwave: notes queried ahead (up to 2 s)

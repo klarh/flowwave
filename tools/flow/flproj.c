@@ -28,8 +28,10 @@ static void random_line(FlLine *l)
             s->deg = (int8_t)(rnd(15) - 3);
             s->ratchet = (uint8_t)(rnd(5) ? 1 : 2 + rnd(3));
             s->len = (uint8_t)(rnd(6) ? 1 : 2 + rnd(3));
-            s->alt_on = (uint8_t)(rnd(8) == 0);
-            s->alt = (int8_t)rnd(7);
+            s->cond = (uint8_t)(rnd(6) ? 0 : 1 + rnd(FL_CONDS - 1));
+            s->chord[0] = (int8_t)(rnd(5) ? FL_NO_NOTE : rnd(9) - 2);
+            s->chord[1] = (int8_t)(rnd(3) || s->chord[0] == FL_NO_NOTE ? FL_NO_NOTE : rnd(9) - 2);
+            if (!rnd(10)) s->lk[rnd(FL_LOCKS)] = (uint8_t)rnd(201);   /* (a locked piece: written out step by step) */
             s->chance = (uint8_t)(rnd(6) ? 0 : 1 + rnd(3));
         }
         for (ln = 0; ln < FL_LANES; ln++) pc->lane[ln] = rnd(3) ? 0 : (uint16_t)rnd(65536);

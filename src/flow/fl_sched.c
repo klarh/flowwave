@@ -15,22 +15,33 @@ void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx)
     s->bpm = 120;
     s->live = 0;
     s->pending = -1;
+    s->land_q = -1;
+    s->quant = FL_GRID;
     for (t = 0; t < FL_LINES; t++) s->prog[0].out[t].root = s->prog[1].out[t].root = -1;
     s->shown_q = -1;
     s->note = note;
     s->ctx = ctx;
 }
 
-int fl_sched_publish(FlSched *s, const FlProject *p, void (*lock)(int on))
+int fl_sched_publish_q(FlSched *s, const FlProject *p, int32_t quant)
 {
     const int f = !s->live;   /* (the other one; a pending one not yet live is replaced) */
     int r;
     r = fl_compile(p, &s->prog[f]);
+    s->proj = p;
     s->bpm = p->bpm;   /* (a 16-bit store: the audio reads it whole) */
-    if (s->running) s->pending = f;   /* at the next cycle (fl_sched_pump) */
-    else { s->live = f; s->pending = -1; }
-    (void)lock;
+    if (quant <= 0) quant = FL_GRID;
+    if (s->running) {   /* at the next boundary (fl_sched_pump): the sooner of this one's and one already waiting */
+        if (s->pending >= 0 && s->quant < quant) quant = s->quant;
+        s->pending = f; s->quant = quant; s->land_q = -1;
+    } else { s->live = f; s->pending = -1; s->land_q = -1; }
     return r;
+}
+
+int fl_sched_publish(FlSched *s, const FlProject *p, void (*lock)(int on))
+{
+    (void)lock;
+    return fl_sched_publish_q(s, p, FL_GRID);
 }
 
 static void lk(void (*lock)(int), int on) { if (lock) lock(on); }
@@ -51,7 +62,6 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
 {
     const FlProgram *pg = &s->prog[s->live];
     const FSpan span = {fr_make(q0, FL_GRID), fr_make(q1, FL_GRID)};
-    const int32_t cyc = (int32_t)(q0 / FL_GRID);
     int t, i, n = 0;
     for (t = 0; t < FL_LINES; t++) {
         const FlOut *o = &pg->out[t];
@@ -69,8 +79,8 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
             e = &s->stage[n++];
             e->t = fr_to_d(h->whole.b);
             e->len = o->drum ? 0.f : (float)(fr_to_d(fr_sub(h->whole.e, h->whole.b)) * GATE);
-            e->src = cyc; e->track = o->inst; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
-            e->drum = o->drum;
+            e->track = o->inst; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
+            e->drum = o->drum; e->line = (uint8_t)t; e->tag = h->v.tag;
         }
     }
     return n;
@@ -85,7 +95,10 @@ static void fill(FlSched *s, double upto, void (*lock)(int on))
         int64_t q1 = s->q + CHUNK;
         int n, i, ok;
         if (q1 > next) q1 = next;
-        if (s->q == next - FL_GRID && s->pending >= 0) { s->live = s->pending; s->pending = -1; }   /* a cycle starts: the edit lands */
+        if (s->pending >= 0 && s->land_q >= 0) {
+            if (s->q >= s->land_q) { s->live = s->pending; s->pending = -1; s->land_q = -1; }   /* the boundary: the edit lands */
+            else if (q1 > s->land_q) q1 = s->land_q;
+        }
         n = query(s, s->q, q1);
         lk(lock, 1);
         ok = n <= FL_AHEAD_N - s->nahead;
@@ -116,8 +129,8 @@ void fl_sched_pump(FlSched *s, void (*lock)(int on))
     ahead = (double)ms * bpm / 240000.0;   /* in cycles */
 
     if (s->playing && !s->running) {   /* start, from the top: queried before the audio sees it running */
-        if (s->pending >= 0) { s->live = s->pending; s->pending = -1; }
-        s->q = 0; s->nahead = 0; s->nev = 0;
+        if (s->pending >= 0) { s->live = s->pending; s->pending = -1; s->land_q = -1; }
+        s->q = 0; s->nahead = 0;
         fill(s, ahead, NULL);   /* (the audio does not touch `ahead` while not running) */
         lk(lock, 1);
         s->pos = 0; s->base_pos = 0; s->base_frame = s->frame; s->base_bpm = bpm;
@@ -135,16 +148,19 @@ void fl_sched_pump(FlSched *s, void (*lock)(int on))
         return;
     }
     if (!s->running) return;
-    if (s->pending >= 0) {   /* an edit: if the next boundary is already queried, back to it (nothing of it is due yet) */
-        const double b = fl_ceil(pos);
-        const int64_t qb = fl_mul64((int64_t)b, FL_GRID);
+    if (s->pending >= 0) {   /* an edit: if its boundary is already queried, back to it (nothing of it is due yet) */
         lk(lock, 1);
-        if (s->q > qb) {
+        if (s->land_q < 0) {   /* the next boundary from where the audio is now (under the lock: it cannot move on meanwhile) */
+            const int64_t now = (int64_t)fl_ceil(s->pos * FL_GRID), qt = s->quant;
+            s->land_q = fl_mul64((now + qt - 1) / qt, qt);
+        }
+        if (s->q > s->land_q) {
+            const double tb = (double)s->land_q / FL_GRID - 1e-9;
             int i;
             for (i = 0; i < s->nahead;)
-                if (s->ahead[i].src >= (int32_t)b) s->ahead[i] = s->ahead[--s->nahead];
+                if (s->ahead[i].t >= tb) s->ahead[i] = s->ahead[--s->nahead];
                 else i++;
-            s->q = qb;
+            s->q = s->land_q;
         }
         lk(lock, 0);
     }
@@ -153,13 +169,31 @@ void fl_sched_pump(FlSched *s, void (*lock)(int on))
 
 /* ---- the audio's half ---- */
 
-static void queue(FlSched *s, uint64_t frame, uint32_t len, int track, int note, int vel, int on, int drum)
+static FlEv *queue(FlSched *s, uint64_t frame, uint32_t len, int track, int note, int vel, int on, int drum)
 {
     FlEv *e;
-    if (s->nev >= FL_QUEUE) { s->dropped++; return; }
+    if (s->nev >= FL_QUEUE) { s->dropped++; return NULL; }
     e = &s->ev[s->nev++];
     e->frame = frame; e->len = len; e->track = (uint8_t)track; e->note = (int16_t)note; e->vel = (uint8_t)vel;
-    e->on = (uint8_t)on; e->drum = (uint8_t)drum;
+    e->on = (uint8_t)on; e->drum = (uint8_t)drum; e->line = 0; e->tag = 0;
+    return e;
+}
+
+void fl_sched_live(FlSched *s, void (*lock)(int on), int inst, int note, int vel, int on, int drum)
+{
+    if (inst < 0 || inst >= FL_INSTR || note < 0 || note > 127 || (drum && !on)) return;
+    lk(lock, 1);
+    queue(s, s->frame, on ? FL_HELD : 0, inst, note, vel, on, drum);
+    lk(lock, 0);
+}
+
+/* a step's locks, from its tag (piece * 16 + step + 1); NULL: none */
+static const uint8_t *step_locks(const FlSched *s, int line, int tag)
+{
+    const FlStep *st;
+    if (!tag || !s->proj || line >= FL_LINES) return NULL;
+    st = &s->proj->line[line].piece[((tag - 1) / FL_STEPS) % FL_PIECES].step[(tag - 1) % FL_STEPS];
+    return fl_step_locked(st) ? st->lk : NULL;
 }
 
 /* send what is due by `upto`: ends first (a note struck again on the same frame sounds); a start queues its own end */
@@ -176,8 +210,9 @@ static void fire(FlSched *s, uint64_t upto)
                 if (!e.drum) {
                     uint8_t *h = &s->held[e.track][e.note & 127];
                     if (*h < 255) (*h)++;
-                    queue(s, e.frame + (e.len ? e.len : 1u), 0, e.track, e.note, 0, 0, 0);
+                    if (e.len != FL_HELD) queue(s, e.frame + (e.len ? e.len : 1u), 0, e.track, e.note, 0, 0, 0);
                 }
+                if (s->locks) s->locks(s->ctx, e.track, e.note, e.drum, step_locks(s, e.line, e.tag));
                 s->note(s->ctx, e.track, e.note, e.vel, 1);
             } else {
                 uint8_t *h = &s->held[e.track][e.note & 127];
@@ -203,8 +238,9 @@ void fl_sched_block(FlSched *s, uint32_t frames, FlRenderFn render, void *rctx)
             {
                 const double on = (a.t - s->pos) * fpc, len = a.len * fpc;
                 if (on < late) { s->late++; continue; }   /* (the main loop fell behind: skipped, not sent in a bunch) */
-                queue(s, s->frame + (uint64_t)(on > 0 ? fl_floor(on + 0.5) : 0), a.drum ? 0u : (uint32_t)(len < 1 ? 1 : len),
-                      a.track, a.note, a.vel, 1, a.drum);
+                FlEv *e = queue(s, s->frame + (uint64_t)(on > 0 ? fl_floor(on + 0.5) : 0), a.drum ? 0u : (uint32_t)(len < 1 ? 1 : len),
+                                a.track, a.note, a.vel, 1, a.drum);
+                if (e) { e->line = a.line; e->tag = a.tag; }
             }
         }
         for (off = 0; off < frames; off += SLICE) {
@@ -215,8 +251,12 @@ void fl_sched_block(FlSched *s, uint32_t frames, FlRenderFn render, void *rctx)
         s->frame += frames;
         s->pos = end;
         s->shown_q = (int32_t)(end * FL_GRID);
-    } else {
-        render(rctx, 0, frames);
+    } else {   /* (stopped: the keys played live still sound) */
+        for (off = 0; off < frames; off += SLICE) {
+            const uint32_t n = frames - off < SLICE ? frames - off : SLICE;
+            if (s->nev) fire(s, s->frame + off);
+            render(rctx, off, n);
+        }
         s->frame += frames;
     }
 }

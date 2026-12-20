@@ -31,13 +31,19 @@
 #define FL_GRID 1920        /* the query grid: a cycle in 1920ths (spans tile time; events keep their exact times) */
 
 typedef void (*FlNoteFn)(void *ctx, int track, int note, int vel, int on);
+/* before a start: the step's locks (FL_LOCKS values, FL_LOCK_NONE unset), or NULL: none (the instrument's own values back) */
+typedef void (*FlLockFn)(void *ctx, int track, int note, int drum, const uint8_t *lk);
+#define FL_HELD 0xFFFFFFFFu  /* a start's len: held until its end is sent (a key played live) */
 
-typedef struct { uint64_t frame; uint32_t len; int16_t note; uint8_t track, vel, on, drum; } FlEv;   /* len: frames (a start) */
-typedef struct { double t; float len; int32_t src; int16_t note; uint8_t track, vel, drum; } FlAhead;   /* t, len in cycles; src: its cycle; track: the instrument */
+typedef struct { uint64_t frame; uint32_t len; int16_t note; uint8_t track, vel, on, drum, line, tag; } FlEv;   /* len: frames (a start) */
+typedef struct { double t; float len; int16_t note; uint8_t track, vel, drum, line, tag; } FlAhead;   /* t, len in cycles; track: the instrument */
 
 typedef struct {
     FlProgram prog[2];
     int live, pending;                 /* indices (the main loop's); pending -1: none */
+    int32_t quant;                     /* the pending one lands at the next multiple of this (grid units): a bar, or a 16th */
+    int64_t land_q;                    /* where it lands (grid units); -1: not placed yet */
+    const FlProject *proj;             /* the project published (its locks are read when a note starts) */
     /* the main loop's */
     int64_t q;                         /* the query cursor, in grid units: [q / FL_GRID ...) not yet queried */
     FlAhead stage[FL_SCRATCH];         /* one chunk's notes, before they go to `ahead` */
@@ -66,6 +72,7 @@ typedef struct {
     volatile uint32_t late;            /* notes skipped: found over FL_LATE_MS late */
     volatile uint32_t gap_max_ms;      /* the longest gap between pumps seen */
     FlNoteFn note;
+    FlLockFn locks;                    /* (optional) */
     void *ctx;
 } FlSched;
 
@@ -76,6 +83,10 @@ void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx);
 /* the editor: compile into the free program and hand it over (lock: what keeps the audio out while the indices change;
  * NULL when the caller already holds it). Returns fl_compile's result. */
 int fl_sched_publish(FlSched *s, const FlProject *p, void (*lock)(int on));
+/* as fl_sched_publish, landing at the next multiple of quant grid units (FL_GRID / 16: a perform key's, at the next 16th) */
+int fl_sched_publish_q(FlSched *s, const FlProject *p, int32_t quant);
+/* a key played live on an instrument: a start held until its end (on 0); sent at the next slice, playing or not */
+void fl_sched_live(FlSched *s, void (*lock)(int on), int inst, int note, int vel, int on, int drum);
 /* the main loop, often (every pass; at least every FL_AHEAD_MS / 2): start, stop, edits, the queries ahead. lock as above. */
 void fl_sched_pump(FlSched *s, void (*lock)(int on));
 /* the audio thread: render n frames through render(ctx, offset, frames) after the notes due before each slice */

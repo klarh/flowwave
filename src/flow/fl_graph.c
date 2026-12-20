@@ -21,12 +21,29 @@ static const char *const KEYS[12] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", 
 static const struct { int16_t n, d; } FACT[] = {{1, 4}, {1, 3}, {1, 2}, {2, 3}, {3, 2}, {2, 1}, {3, 1}, {4, 1}};
 #define NFACT ((int)(sizeof FACT / sizeof *FACT))
 enum { EV_REV, EV_FAST, EV_PLY, EV_DEGRADE, EV_COUNT };
+/* SWING amounts and windows */
+static const struct { int16_t n, d; } SWING[] = {{1, 6}, {1, 4}, {1, 3}, {1, 2}};
+#define NSWING ((int)(sizeof SWING / sizeof *SWING))
+static const uint8_t SWING_N[] = {2, 4, 8, 16};
+#define NSWING_N ((int)(sizeof SWING_N / sizeof *SWING_N))
+
+static const struct { uint8_t a, b, neg; const char *name; } COND[FL_CONDS] = {
+    {0, 0, 0, "ALWAYS"}, {1, 2, 0, "1:2"}, {2, 2, 0, "2:2"}, {1, 3, 0, "1:3"}, {2, 3, 0, "2:3"}, {3, 3, 0, "3:3"},
+    {1, 4, 0, "1:4"}, {2, 4, 0, "2:4"}, {3, 4, 0, "3:4"}, {4, 4, 0, "4:4"},
+    {1, 3, 1, "NOT 1:3"}, {2, 3, 1, "NOT 2:3"}, {3, 3, 1, "NOT 3:3"},
+    {1, 4, 1, "NOT 1:4"}, {2, 4, 1, "NOT 2:4"}, {3, 4, 1, "NOT 3:4"}, {4, 4, 1, "NOT 4:4"},
+};
+const char *fl_cond_name(int c) { return c >= 0 && c < FL_CONDS ? COND[c].name : "?"; }
+
+static const char *const PERF_NAME[FL_PERF_N] = {"FAST", "HALF", "REV", "PLY 2", "PLY 4", "THIN", "ECHO", "NUDGE", "ITER", "SWING"};
+const char *fl_perf_name(int k) { return k >= 0 && k < FL_PERF_N ? PERF_NAME[k] : "?"; }
 static const char *const EVERY_NAME[EV_COUNT] = {"REV", "FAST 2", "PLY 2", "DEGRADE"};
 
 int fl_scale_count(void) { return NSCALES; }
 const char *fl_scale_name(int i) { return i >= 0 && i < NSCALES ? SCALES[i].name : "?"; }
 
-static const char *const KIND_NAME[FK_COUNT] = {"-", "PAD", "BEAT", "FAST", "SLOW", "REV", "PALIN", "PLY", "DEGRADE", "EUCLID", "LATE", "EVERY"};
+static const char *const KIND_NAME[FK_COUNT] = {"-", "PAD", "BEAT", "FAST", "SLOW", "REV", "PALIN", "PLY", "DEGRADE", "EUCLID", "LATE", "EVERY",
+                                                "SWING", "OFF", "ITER", "CHUNK", "SOMETIMES"};
 const char *fl_kind_name(int k) { return k >= 0 && k < FK_COUNT ? KIND_NAME[k] : "?"; }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -37,7 +54,27 @@ void fl_piece_init(FlPiece *pc)
     int i;
     memset(pc, 0, sizeof *pc);
     pc->len = 16;
-    for (i = 0; i < FL_STEPS; i++) { pc->step[i].ratchet = 1; pc->step[i].len = 1; }
+    for (i = 0; i < FL_STEPS; i++) {
+        FlStep *st = &pc->step[i];
+        st->ratchet = 1; st->len = 1;
+        st->chord[0] = st->chord[1] = FL_NO_NOTE;
+        memset(st->lk, FL_LOCK_NONE, sizeof st->lk);
+    }
+}
+
+int fl_step_locked(const FlStep *st)
+{
+    int k;
+    for (k = 0; k < FL_LOCKS; k++) if (st->lk[k] != FL_LOCK_NONE) return 1;
+    return 0;
+}
+
+int fl_piece_locked(const FlLine *l, const FlPiece *pc)
+{
+    int i;
+    (void)l;
+    for (i = 0; i < FL_STEPS; i++) if (fl_step_locked(&pc->step[i])) return 1;
+    return 0;
 }
 
 void fl_line_init(FlLine *l, int kind, int inst)
@@ -70,6 +107,11 @@ void fl_xf_init(FlXf *x, int kind)
     case FK_EUCLID: x->p[0] = 3; x->p[1] = 8; x->p[2] = 0; break;
     case FK_LATE: x->p[0] = 1; break;
     case FK_EVERY: x->p[0] = 4; x->p[1] = EV_REV; break;
+    case FK_SWING: x->p[0] = 2; x->p[1] = 2; break;   /* 1/3, in eighths */
+    case FK_OFF: x->p[0] = 2; x->p[1] = 2; break;     /* 2/16 later, 2 degrees up */
+    case FK_ITER: x->p[0] = 4; break;
+    case FK_CHUNK: x->p[0] = 4; x->p[1] = EV_FAST; break;
+    case FK_SOMETIMES: x->p[0] = 10; x->p[1] = EV_FAST; break;
     default: break;
     }
 }
@@ -80,6 +122,8 @@ void fl_project_init(FlProject *p)
     int i;
     memset(p, 0, sizeof *p);
     p->bpm = 120;
+    memset(p->hold, FL_HOLD_NONE, sizeof p->hold);
+    p->perf_lines = 0xFF;
     for (i = 0; i < FL_LINES; i++) fl_line_init(&p->line[i], kind[i], i % FL_INSTR);
     /* something to start from: a beat, and a bass line */
     p->line[0].piece[0].lane[0] = 0x1111;
@@ -96,9 +140,9 @@ void fl_project_init(FlProject *p)
 int fl_xf_param_count(const FlXf *x)
 {
     switch (x->kind) {
-    case FK_FAST: case FK_SLOW: case FK_PLY: case FK_DEGRADE: case FK_LATE: return 1;
+    case FK_FAST: case FK_SLOW: case FK_PLY: case FK_DEGRADE: case FK_LATE: case FK_ITER: return 1;
     case FK_EUCLID: return 3;
-    case FK_EVERY: return 2;
+    case FK_EVERY: case FK_SWING: case FK_OFF: case FK_CHUNK: case FK_SOMETIMES: return 2;
     default: return 0;
     }
 }
@@ -113,6 +157,11 @@ const char *fl_xf_param_name(const FlXf *x, int i)
     case FK_LATE: return i == 0 ? "SHIFT" : "";
     case FK_EUCLID: return i < 3 ? euc[i] : "";
     case FK_EVERY: return i < 2 ? every[i] : "";
+    case FK_SWING: return i == 0 ? "SWING" : i == 1 ? "PER" : "";
+    case FK_OFF: return i == 0 ? "AFTER" : i == 1 ? "ADD" : "";
+    case FK_ITER: return i == 0 ? "PARTS" : "";
+    case FK_CHUNK: return i == 0 ? "PARTS" : i == 1 ? "DO" : "";
+    case FK_SOMETIMES: return i == 0 ? "CHANCE" : i == 1 ? "DO" : "";
     default: return "";
     }
 }
@@ -127,7 +176,13 @@ int fl_xf_param_text(const FlXf *x, int i, char *b, int len)
     }
     case FK_DEGRADE: return snprintf(b, (size_t)len, "%d%%", v * 5);
     case FK_LATE: return snprintf(b, (size_t)len, "%d/16", v);
-    case FK_EVERY: return i == 1 ? snprintf(b, (size_t)len, "%s", EVERY_NAME[clampi(v, 0, EV_COUNT - 1)]) : snprintf(b, (size_t)len, "%d", v);
+    case FK_EVERY: case FK_CHUNK: return i == 1 ? snprintf(b, (size_t)len, "%s", EVERY_NAME[clampi(v, 0, EV_COUNT - 1)]) : snprintf(b, (size_t)len, "%d", v);
+    case FK_SOMETIMES: return i == 1 ? snprintf(b, (size_t)len, "%s", EVERY_NAME[clampi(v, 0, EV_COUNT - 1)]) : snprintf(b, (size_t)len, "%d%%", v * 5);
+    case FK_SWING: {
+        const int k = clampi(v, 0, i == 0 ? NSWING - 1 : NSWING_N - 1);
+        return i == 0 ? snprintf(b, (size_t)len, "%d/%d", SWING[k].n, SWING[k].d) : snprintf(b, (size_t)len, "1/%d", SWING_N[k]);
+    }
+    case FK_OFF: return i == 0 ? snprintf(b, (size_t)len, "%d/16", v) : snprintf(b, (size_t)len, "%+d", v);
     default: return snprintf(b, (size_t)len, "%d", v);
     }
 }
@@ -143,6 +198,11 @@ void fl_xf_param_delta(FlXf *x, int i, int d)
     case FK_LATE: lo = 0; hi = 15; break;
     case FK_EUCLID: lo = i == 1 ? 1 : 0; hi = 16; break;
     case FK_EVERY: lo = i == 0 ? 2 : 0; hi = i == 0 ? 16 : EV_COUNT - 1; break;
+    case FK_SWING: lo = 0; hi = i == 0 ? NSWING - 1 : NSWING_N - 1; break;
+    case FK_OFF: lo = i == 0 ? 1 : -7; hi = i == 0 ? 15 : 14; break;
+    case FK_ITER: lo = 2; hi = 8; break;
+    case FK_CHUNK: lo = i == 0 ? 2 : 0; hi = i == 0 ? 8 : EV_COUNT - 1; break;
+    case FK_SOMETIMES: lo = i == 0 ? 1 : 0; hi = i == 0 ? 19 : EV_COUNT - 1; break;
     default: return;
     }
     x->p[i] = (int8_t)clampi(x->p[i] + d, lo, hi);
@@ -197,11 +257,12 @@ static void putf(Out *o, const char *fmt, int a, int b)
 
 /* a sequence of tokens with weights, written short: its shortest repeating part as "[...]*k", and runs of rests as "~@n".
  * Both give the same events as the tokens written out one by one (tests/flow/flow_test.c checks it). */
-#define TOK 24
-static void seq_text(Out *o, char (*tok)[TOK], const uint8_t *w, int n)
+#define TOK 32
+static void seq_text(Out *o, char (*tok)[TOK], const uint8_t *w, int n, int whole)
 {
     int per = n, i, p2;
     for (i = 0; i < n; i++) if (strchr(tok[i], '<')) break;   /* (an alternation in a repeated part would turn each repeat, not each cycle) */
+    if (whole) i = 0;   /* (each step its own atoms: a locked piece's events are told apart by them) */
     for (p2 = i < n ? n : 1; p2 < n; p2++) {
         int ok = n % p2 == 0;
         for (i = p2; ok && i < n; i++) ok = w[i] == w[i - p2] && !strcmp(tok[i], tok[i - p2]);
@@ -225,10 +286,14 @@ static void seq_text(Out *o, char (*tok)[TOK], const uint8_t *w, int n)
     if (per < n) { if (per > 1) put(o, "]"); putf(o, "*%d", n / per, 0); }
 }
 
-int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags)
+/* the atoms written, in order, and the step each came from (when asked: a locked piece's) */
+typedef struct { uint8_t *step; int n, max; } Atoms;
+static void atom(Atoms *at, int step, int k) { if (at) { while (k-- > 0) { if (at->n < at->max) at->step[at->n] = (uint8_t)step; at->n++; } } }
+
+static int piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags, Atoms *at)
 {
     Out o = {buf, 0, len};
-    const int steps = clampi(pc->len, 1, FL_STEPS);
+    const int steps = clampi(pc->len, 1, FL_STEPS), whole = at != NULL;
     char tok[FL_STEPS][TOK];
     uint8_t w[FL_STEPS];
     int i, nt = 0;
@@ -243,14 +308,32 @@ int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *f
             tok[nt][0] = 0;
             if (!s->on) put(&t, "~");
             else {
-                if (s->alt_on) putf(&t, "<%d %d>", s->deg, s->alt); else putf(&t, "%d", s->deg, 0);
-                if (s->ratchet > 1) putf(&t, "*%d", s->ratchet, 0);
-                put(&t, chance[s->chance & 3]);
+                char core[TOK];
+                Out c = {core, 0, TOK};
+                int k, notes = 1;
+                core[0] = 0;
+                for (k = 0; k < FL_CHORD; k++) notes += s->chord[k] != FL_NO_NOTE;
+                if (notes > 1) {   /* a chord: "[d,c,e]" */
+                    putf(&c, "[%d", s->deg, 0);
+                    for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) putf(&c, ",%d", s->chord[k], 0);
+                    put(&c, "]");
+                } else putf(&c, "%d", s->deg, 0);
+                if (s->ratchet > 1) putf(&c, "*%d", s->ratchet, 0);
+                put(&c, chance[s->chance & 3]);
+                if (s->cond && s->cond < FL_CONDS) {   /* "<~ d ~ ~>": its turn of b */
+                    const int b = COND[s->cond].b, a = COND[s->cond].a, neg = COND[s->cond].neg;
+                    put(&t, "<");
+                    for (k = 1; k <= b; k++) {
+                        if (k > 1) put(&t, " ");
+                        if ((k == a) != neg) { put(&t, core); atom(at, i, notes); } else put(&t, "~");
+                    }
+                    put(&t, ">");
+                } else { put(&t, core); atom(at, i, notes); }
             }
             w[nt++] = (uint8_t)wt;
             i += wt;
         }
-        seq_text(&o, tok, w, nt);
+        seq_text(&o, tok, w, nt, whole);
     } else {
         int ln, any = 0;
         const uint16_t mask = (uint16_t)((1u << steps) - 1u);
@@ -259,12 +342,21 @@ int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *f
             if (!bits) continue;
             if (any) put(&o, ", ");
             any = 1;
-            for (i = 0; i < steps; i++) { snprintf(tok[i], TOK, "%s", (bits >> i) & 1u ? fl_mini_drum_name(ln) : "~"); w[i] = 1; }
-            seq_text(&o, tok, w, steps);
+            for (i = 0; i < steps; i++) {
+                snprintf(tok[i], TOK, "%s", (bits >> i) & 1u ? fl_mini_drum_name(ln) : "~"); w[i] = 1;
+                if ((bits >> i) & 1u) atom(at, i, 1);
+            }
+            seq_text(&o, tok, w, steps, whole);
         }
         if (!any) put(&o, "~");
     }
     return o.n;
+}
+
+int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags)
+{
+    Atoms at = {NULL, 0, 0};
+    return piece_mini(l, pc, buf, len, flags, fl_piece_locked(l, pc) ? &at : NULL);   /* (the text as compiled) */
 }
 
 static void factor_text(Out *o, int k)
@@ -273,7 +365,7 @@ static void factor_text(Out *o, int k)
     if (FACT[k].d == 1) putf(o, "%d", FACT[k].n, 0); else putf(o, "%d/%d", FACT[k].n, FACT[k].d);
 }
 
-static void xf_code(Out *o, const FlXf *n)
+static void xf_code(Out *o, const FlXf *n, int drum, int test)
 {
     switch (n->kind) {
     case FK_FAST: put(o, ".fast("); factor_text(o, n->p[0]); put(o, ")"); break;
@@ -294,22 +386,55 @@ static void xf_code(Out *o, const FlXf *n)
         put(o, ")");
         break;
     }
+    case FK_SWING: {
+        const int k = clampi(n->p[0], 0, NSWING - 1);
+        putf(o, ".swingBy(%d/%d", SWING[k].n, SWING[k].d);
+        putf(o, ", %d)", SWING_N[clampi(n->p[1], 0, NSWING_N - 1)], 0);
+        break;
+    }
+    case FK_OFF:
+        putf(o, ".off(%d/16, x => ", n->p[0], 0);
+        if (!n->p[1] || drum) put(o, "x)");   /* (a Beat's names take no sums) */
+        else putf(o, test ? "x.add(%d))" : "x.add(n(%d)))", n->p[1], 0);
+        break;
+    case FK_ITER: putf(o, ".iter(%d)", n->p[0], 0); break;
+    case FK_CHUNK: case FK_SOMETIMES: {
+        static const char *const what[EV_COUNT] = {"x.rev()", "x.fast(2)", "x.ply(2)", "x.degrade()"};
+        if (n->kind == FK_CHUNK) putf(o, ".fastChunk(%d, x => ", n->p[0], 0);
+        else putf(o, ".sometimesBy(%d.%02d, x => ", n->p[0] * 5 / 100, n->p[0] * 5 % 100);
+        put(o, what[clampi(n->p[1], 0, EV_COUNT - 1)]);
+        put(o, ")");
+        break;
+    }
     default: break;
     }
 }
 
-int fl_line_code(const FlLine *l, char *buf, int len, int style)
+/* the perform transforms as transforms */
+static FlXf perf_xf(int k)
+{
+    FlXf x;
+    static const struct { uint8_t kind; int8_t p0, p1; } P[FL_PERF_N] = {
+        {FK_FAST, 5, 0}, {FK_SLOW, 5, 0}, {FK_REV, 0, 0}, {FK_PLY, 2, 0}, {FK_PLY, 4, 0}, {FK_DEGRADE, 10, 0},
+        {FK_OFF, 3, 0}, {FK_LATE, 2, 0}, {FK_ITER, 4, 0}, {FK_SWING, 2, 2},
+    };
+    memset(&x, 0, sizeof x);
+    x.kind = P[k].kind; x.p[0] = P[k].p0; x.p[1] = P[k].p1;
+    return x;
+}
+
+static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, char *buf, int len, int style)
 {
     Out o = {buf, 0, len};
-    char mini[512];
-    const int test = style == FL_CODE_TEST, many = l->nchain > 1;
+    char mini[768];
+    const int test = style == FL_CODE_TEST, many = nchain > 1, drum = l->kind == FK_BEAT;
     int i;
     if (len > 0) buf[0] = 0;
     if (!test) put(&o, l->kind == FK_BEAT ? "s(" : "n(");
     if (many) put(&o, "cat(");
-    for (i = 0; i < l->nchain; i++) {
+    for (i = 0; i < nchain; i++) {
         if (i) put(&o, ", ");
-        fl_piece_mini(l, &l->piece[l->chain[i] % FL_PIECES], mini, sizeof mini, NULL);
+        fl_piece_mini(l, &l->piece[chain[i] % FL_PIECES], mini, sizeof mini, NULL);
         put(&o, test ? "mini(\"" : "\"");
         put(&o, mini);
         put(&o, test ? "\")" : "\"");
@@ -321,15 +446,45 @@ int fl_line_code(const FlLine *l, char *buf, int len, int style)
         snprintf(sc, sizeof sc, ".scale(\"%s%d:%s\")", KEYS[clampi(l->key, 0, 11)], l->oct, SCALES[clampi(l->scale, 0, NSCALES - 1)].code);
         put(&o, sc);
     }
-    for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i]);
+    for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i], drum, test);
+    for (i = 0; i < FL_PERF_N; i++) if (perf >> i & 1u) { const FlXf x = perf_xf(i); xf_code(&o, &x, drum, test); }
     return o.n;
+}
+
+int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, buf, len, style); }
+
+int fl_line_chain(const FlProject *p, int line, const uint8_t **chain)
+{
+    const FlLine *l = &p->line[line];
+    if (p->hold[line] != FL_HOLD_NONE) { *chain = &p->hold[line]; return 1; }
+    *chain = l->chain;
+    return l->nchain;
+}
+
+static unsigned line_perf(const FlProject *p, int line) { return p->perf_lines >> line & 1u ? p->perf : 0u; }
+
+int fl_project_line_code(const FlProject *p, int line, char *buf, int len, int style)
+{
+    const uint8_t *chain;
+    const int n = fl_line_chain(p, line, &chain);
+    return line_code(&p->line[line], chain, n, line_perf(p, line), buf, len, style);
 }
 
 /* ---- compilation ---- */
 
 static FRat fact(int k) { k = clampi(k, 0, NFACT - 1); return fr_make(FACT[k].n, FACT[k].d); }
 
-static int xf_build(FPool *p, const FlXf *n, int in)
+static int do_build(FPool *p, int what, int in)
+{
+    switch (clampi(what, 0, EV_COUNT - 1)) {
+    case EV_REV: return fl_rev(p, in);
+    case EV_FAST: return fl_fast(p, in, fr_int(2));
+    case EV_PLY: return fl_ply(p, in, 2);
+    default: return fl_degrade(p, in, fr_make(1, 2), 0);
+    }
+}
+
+static int xf_build(FPool *p, const FlXf *n, int in, int drum)
 {
     switch (n->kind) {
     case FK_FAST: return fl_fast(p, in, fact(n->p[0]));
@@ -350,8 +505,46 @@ static int xf_build(FPool *p, const FlXf *n, int in)
         }
         return fl_first_of(p, n->p[0], x, in);
     }
+    case FK_SWING: {
+        const int k = clampi(n->p[0], 0, NSWING - 1);
+        return fl_swing(p, in, fr_make(SWING[k].n, SWING[k].d), SWING_N[clampi(n->p[1], 0, NSWING_N - 1)]);
+    }
+    case FK_OFF: {   /* stack(pat, f(pat.late(t))) */
+        int k[2], late = fl_late(p, in, fr_make(n->p[0], 16));
+        if (n->p[1] && !drum) late = fl_add(p, late, n->p[1]);
+        k[0] = in; k[1] = late;
+        return late < 0 ? -1 : fl_list(p, FP_STACK, k, NULL, 2);
+    }
+    case FK_ITER: {   /* slowcat(pat, pat.early(1/n), ...) */
+        int k[8], i, cnt = clampi(n->p[0], 1, 8);
+        for (i = 0; i < cnt; i++) if ((k[i] = i ? fl_late(p, in, fr_make(-i, cnt)) : in) < 0) return -1;
+        return fl_list(p, FP_CAT, k, NULL, cnt);
+    }
+    case FK_CHUNK: return fl_chunk(p, n->p[0], do_build(p, n->p[1], in), in);
+    case FK_SOMETIMES: {   /* stack(pat.degradeBy(x), f(pat.undegradeBy(1 - x))) */
+        const FRat x = fr_make(n->p[0] * 5, 100);
+        int k[2];
+        k[0] = fl_degrade(p, in, x, 0);
+        k[1] = do_build(p, n->p[1], fl_undegrade(p, in, x));
+        return k[0] < 0 || k[1] < 0 ? -1 : fl_list(p, FP_STACK, k, NULL, 2);
+    }
     default: return in;   /* FK_NONE: passes through */
     }
+}
+
+/* a locked piece's atoms tagged with their steps (piece * 16 + step + 1): the nodes it just made, in the order written */
+static void tag_piece(FPool *pool, int from, const FlLine *l, int k)
+{
+    uint8_t step[FL_STEPS * 3 * 4];
+    Atoms at = {step, 0, (int)sizeof step};
+    char mini[768];
+    int i, j = 0;
+    piece_mini(l, &l->piece[k], mini, sizeof mini, NULL, &at);
+    if (at.n > at.max) return;
+    for (i = from; i < pool->nn; i++) if (pool->node[i].op == FP_PURE) j++;
+    if (j != at.n) return;   /* (not as written: untagged) */
+    for (i = from, j = 0; i < pool->nn; i++)
+        if (pool->node[i].op == FP_PURE) pool->node[i].val.tag = (uint8_t)(k * FL_STEPS + step[j++] + 1);
 }
 
 int fl_compile(const FlProject *pr, FlProgram *out)
@@ -359,8 +552,12 @@ int fl_compile(const FlProject *pr, FlProgram *out)
     int ln, bad = 0;
     fl_pool_reset(&out->pool);
     out->gen++;
+    out->proj = pr;
     for (ln = 0; ln < FL_LINES; ln++) {
         const FlLine *l = &pr->line[ln];
+        const uint8_t *chain;
+        const int nchain = fl_line_chain(pr, ln, &chain);
+        const unsigned perf = line_perf(pr, ln);
         int root = -1, i, pr_root[FL_PIECES], kids[FL_CHAIN], any = 0;
         FlOut *o = &out->out[ln];
         o->root = -1;
@@ -369,24 +566,27 @@ int fl_compile(const FlProject *pr, FlProgram *out)
         o->scale = (uint8_t)clampi(l->scale, 0, NSCALES - 1);
         o->key = (uint8_t)clampi(l->key, 0, 11);
         o->octave = (uint8_t)clampi(l->oct, 0, 7);
-        if (l->mute || !l->nchain) continue;
-        for (i = 0; i < l->nchain; i++) if (!fl_piece_empty(l, &l->piece[l->chain[i] % FL_PIECES])) any = 1;
+        if (l->mute || !nchain) continue;
+        for (i = 0; i < nchain; i++) if (!fl_piece_empty(l, &l->piece[chain[i] % FL_PIECES])) any = 1;
         if (!any) continue;   /* (nothing to play: no nodes spent) */
         for (i = 0; i < FL_PIECES; i++) pr_root[i] = -2;
-        for (i = 0; i < l->nchain && !bad; i++) {   /* each distinct piece parsed once (as Strudel: a string, its own seeds) */
-            const int k = l->chain[i] % FL_PIECES;
+        for (i = 0; i < nchain && !bad; i++) {   /* each distinct piece parsed once (as Strudel: a string, its own seeds) */
+            const int k = chain[i] % FL_PIECES;
             if (pr_root[k] == -2) {
-                char mini[512];
+                char mini[768];
                 const char *err;
                 int flags;
+                const int from = out->pool.nn;
                 if (fl_piece_mini(l, &l->piece[k], mini, sizeof mini, &flags) >= (int)sizeof mini) { bad = 1; break; }
                 pr_root[k] = fl_mini_ex(&out->pool, mini, flags, &err);
+                if (pr_root[k] >= 0 && fl_piece_locked(l, &l->piece[k])) tag_piece(&out->pool, from, l, k);
             }
             if ((kids[i] = pr_root[k]) < 0) bad = 1;
         }
         if (bad) { bad = 0; out->pool.full = 1; continue; }
-        root = l->nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, l->nchain);
-        for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root);
+        root = nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, nchain);
+        for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root, o->drum);
+        for (i = 0; root >= 0 && i < FL_PERF_N; i++) if (perf >> i & 1u) { const FlXf x = perf_xf(i); root = xf_build(&out->pool, &x, root, o->drum); }
         if (root < 0) continue;
         o->root = root;
     }

@@ -28,9 +28,14 @@ static void long_text(const FlLine *l, const FlPiece *n, char *b, int len, int *
             int w = s->on ? s->len : 1;
             if (w > steps - i) w = steps - i;
             if (s->on) {
-                if (s->alt_on) at += snprintf(b + at, (size_t)(len - at), "%s<%d %d>", i ? " " : "", s->deg, s->alt);
-                else at += snprintf(b + at, (size_t)(len - at), "%s%d", i ? " " : "", s->deg);
-                if (s->ratchet > 1) at += snprintf(b + at, (size_t)(len - at), "*%d", s->ratchet);
+                char core[48];
+                int c = 0;
+                if (s->chord[0] != FL_NO_NOTE) c = snprintf(core, sizeof core, "[%d,%d]", s->deg, s->chord[0]);
+                else c = snprintf(core, sizeof core, "%d", s->deg);
+                if (s->ratchet > 1) snprintf(core + c, sizeof core - (size_t)c, "*%d", s->ratchet);
+                if (s->cond == 1) at += snprintf(b + at, (size_t)(len - at), "%s<%s ~>", i ? " " : "", core);        /* 1:2 */
+                else if (s->cond == 15) at += snprintf(b + at, (size_t)(len - at), "%s<%s %s ~ %s>", i ? " " : "", core, core, core);   /* NOT 3:4 */
+                else at += snprintf(b + at, (size_t)(len - at), "%s%s", i ? " " : "", core);
                 if (w > 1) at += snprintf(b + at, (size_t)(len - at), "@%d", w);
             } else at += snprintf(b + at, (size_t)(len - at), "%s~", i ? " " : "");
             i += w;
@@ -99,8 +104,8 @@ static void test_short_text(void)
                 s->deg = (int8_t)(rnd(15) - 3);
                 s->ratchet = (uint8_t)(rnd(5) ? 1 : 2 + rnd(3));
                 s->len = (uint8_t)(rnd(6) ? 1 : 2 + rnd(3));
-                s->alt_on = (uint8_t)(rnd(8) == 0);
-                s->alt = (int8_t)rnd(7);
+                s->cond = (uint8_t)(rnd(8) ? 0 : rnd(2) ? 1 : 15);
+                s->chord[0] = (int8_t)(rnd(6) ? FL_NO_NOTE : rnd(7));
                 s->chance = 0;   /* (a '?' is seeded by its place in the text: the short and the long forms differ there) */
             }
         } else {
@@ -204,9 +209,49 @@ static void test_code(void)
     CHECK(!strcmp(b, "cat(mini(\"0 ~@7 4 ~@7\"), mini(\"0 ~@7 4 ~@7\"), mini(\"2 ~@15\"))"), "test code: %s", b);
 }
 
+/* the newer paths: a perform change at the next 16th, a step's locks at its note, keys played while stopped */
+static const uint8_t *seen_lk; static int seen_lk_n, seen_lk_calls;
+static void count_locks(void *ctx, int t, int note, int drum, const uint8_t *lk)
+{
+    (void)ctx; (void)note; (void)drum;
+    if (t == 1) { seen_lk_calls++; if (lk) { seen_lk = lk; seen_lk_n++; } }
+}
+
+static void test_sched_more(void)
+{
+    Count c;
+    memset(&c, 0, sizeof c);
+    fl_project_init(&proj);
+    fl_sched_init(&sch, 48000, count_note, &c);
+    sch.locks = count_locks;
+    proj.line[1].piece[0].step[4].lk[2] = 150;   /* (the bass's second note locked) */
+    CHECK(fl_sched_publish(&sch, &proj, NULL) == 0, "compile");
+    sch.playing = 1;
+    run(&sch, 96000 - 500);
+    CHECK(seen_lk_calls == 4 && seen_lk_n == 1 && seen_lk && seen_lk[2] == 150, "locks: %d calls, %d locked", seen_lk_calls, seen_lk_n);
+    /* a perform change a quarter into cycle 1: heard from the next 16th, not the next bar */
+    run(&sch, 500 + 24000);   /* (to a quarter of cycle 1) */
+    proj.perf = 1u << FX_FAST2;
+    memset(&c, 0, sizeof c);
+    fl_sched_publish_q(&sch, &proj, FL_GRID / 16);
+    run(&sch, 24000);   /* the second quarter: the bass at twice the speed (two notes, not one) */
+    CHECK(c.n_on[1] == 2, "perform: %d bass notes in a quarter, want 2", c.n_on[1]);
+    /* a key played while stopped sounds, and its end is sent when let go */
+    sch.playing = 0;
+    run(&sch, 500);
+    memset(&c, 0, sizeof c);
+    fl_sched_live(&sch, NULL, 2, 60, 100, 1, 0);
+    run(&sch, 500);
+    CHECK(c.n_on[2] == 1 && c.n_off[2] == 0, "live: %d on %d off while held", c.n_on[2], c.n_off[2]);
+    fl_sched_live(&sch, NULL, 2, 60, 0, 0, 0);
+    run(&sch, 500);
+    CHECK(c.n_off[2] == 1, "live: %d offs after the key", c.n_off[2]);
+}
+
 int main(void)
 {
     test_code();
+    test_sched_more();
     test_short_text();
     test_sched();
     printf(fails ? "flow_test: %d failed\n" : "flow_test: ok\n", fails);

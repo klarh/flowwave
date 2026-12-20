@@ -77,6 +77,15 @@ static int of(FPool *p, int n, int which, int transformed, int plain)
 int fl_first_of(FPool *p, int n, int transformed, int plain) { return of(p, n, 0, transformed, plain); }
 int fl_last_of(FPool *p, int n, int transformed, int plain) { return of(p, n, n - 1, transformed, plain); }
 int fl_palindrome(FPool *p, int kid) { return fl_last_of(p, 2, fl_rev(p, kid), kid); }
+int fl_add(FPool *p, int kid, int n) { return fl_unary(p, FP_ADD, kid, fr_int(1), n, 0, 0); }
+int fl_swing(FPool *p, int kid, FRat swing, int n) { return n < 1 ? -1 : fl_unary(p, FP_SWING, kid, swing, n, 0, 0); }
+int fl_undegrade(FPool *p, int kid, FRat amount) { return fl_unary(p, FP_DEGRADE, kid, amount, 0, 1, 0); }
+int fl_chunk(FPool *p, int n, int transformed, int plain)
+{
+    int k[2] = {transformed, plain}, i = fl_list(p, FP_CHUNK, k, NULL, 2);
+    if (i >= 0) p->node[i].i0 = (int16_t)(n > 0 ? n : 1);
+    return i;
+}
 
 /* ---- the arena ---- */
 
@@ -358,9 +367,46 @@ static int q_degrade(const FPool *p, const FNode *n, FSpan s, FArena *a)
     if (fl_query(p, p->kids[n->kid0], s, a) < 0) return -1;
     for (i = from; i < a->n; i++) {
         const FRat t = a->h[i].has_whole ? a->h[i].whole.b : a->h[i].part.b;
-        if (fl_time_rand(fr_to_d(fr_add(t, off))) > amount) a->h[o++] = a->h[i];   /* (kept when rand > amount) */
+        const double r = fl_time_rand(fr_to_d(fr_add(t, off)));
+        if (n->i1 ? 1.0 - r > 1.0 - amount : r > amount) a->h[o++] = a->h[i];   /* (kept when rand > amount; i1: undegradeBy, as Strudel computes it) */
     }
     a->n = o;
+    return 0;
+}
+
+/* swingBy(sw, n) = inside(n, late(stack(seq(0, ~), seq(~, sw/2).late(sw/2)))): in each 1/n window (w), its first half as it is,
+ * and [w/2 + sw*w/2, w + sw*w/2) from the pattern later by sw*w/2 (the next window's start included); each part queried alone */
+static int q_swing(const FPool *p, const FNode *n, FSpan s, FArena *a)
+{
+    const FRat w = fr_make(1, n->i0), half = fr_mul(w, fr_make(1, 2)), sh = fr_mul(fr_mul(n->r, fr_make(1, 2)), w);
+    const int kid = p->kids[n->kid0];
+    int64_t k = fr_floor_i(fr_div(s.b, w)) - 1, ke = fr_floor_i(fr_div(s.e, w)) + 1;
+    for (; k <= ke; k++) {
+        const FRat k0 = fr_mul(fr_int(k), w);
+        FSpan part;
+        if (sect(span(k0, fr_add(k0, half)), s, &part)) { if (fl_query(p, kid, part, a) < 0) return -1; }
+        if (sect(span(fr_add(fr_add(k0, half), sh), fr_add(fr_add(k0, w), sh)), s, &part)) {
+            const int from = a->n;
+            if (fl_query(p, kid, span_add(part, fr_sub(fr_int(0), sh)), a) < 0) return -1;
+            haps_add(a, from, sh);
+        }
+    }
+    return 0;
+}
+
+/* fastChunk(n, f) = when(iterBack(n, seq(1, 0, ...)), f): cycle c's (c mod n)th window from f, the others plain, each window
+ * queried alone */
+static int q_chunk(const FPool *p, const FNode *n, FSpan s, FArena *a)
+{
+    const int64_t c = fr_floor_i(s.b), on = fl_mod64(c, n->i0);
+    const FRat w = fr_make(1, n->i0);
+    int k;
+    for (k = 0; k < n->i0; k++) {
+        const FRat b = fr_add(fr_int(c), fr_mul(fr_int(k), w));
+        FSpan part;
+        if (!sect(span(b, fr_add(b, w)), s, &part)) continue;
+        if (fl_query(p, p->kids[n->kid0 + (k == on ? 0 : 1)], part, a) < 0) return -1;
+    }
     return 0;
 }
 
@@ -393,6 +439,23 @@ int fl_query(const FPool *p, int node, FSpan s, FArena *a)
     case FP_EUCLID: if (split(p, n, s, a, q_euclid_cycle) < 0) return -1; break;
     case FP_DEGRADE: if (q_degrade(p, n, s, a) < 0) return -1; break;
     case FP_OF: if (split(p, n, s, a, q_of) < 0) return -1; break;
+    case FP_ADD: {   /* Strudel's add(k): appLeft against pure(k), whose events are cycles: each part cut where a cycle starts */
+        const int end0 = (fl_query(p, p->kids[n->kid0], s, a) < 0) ? -1 : a->n;
+        if (end0 < 0) return -1;
+        for (k = from; k < end0; k++) {
+            FHap *h = &a->h[k];
+            if (h->v.kind != FV_LANE) h->v.n = (int16_t)(h->v.n + n->i0);
+            while (fr_lt(fr_next_sam(h->part.b), h->part.e)) {   /* (the rest of it from the next cycle: a hap of its own) */
+                FHap rest = *h;
+                rest.part.b = fr_next_sam(h->part.b);
+                h->part.e = rest.part.b;
+                if (push(a, &rest) < 0) return -1;
+                h = &a->h[a->n - 1];
+            }
+        }
+        break; }
+    case FP_SWING: if (q_swing(p, n, s, a) < 0) return -1; break;
+    case FP_CHUNK: if (split(p, n, s, a, q_chunk) < 0) return -1; break;
     default: break;
     }
     return a->overflow ? -1 : a->n - from;

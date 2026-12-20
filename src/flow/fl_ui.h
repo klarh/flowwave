@@ -2,26 +2,10 @@
  * flowwave: the Flow screen and controls, over Fune. Flow owns the screen and the controls while active; the sound pages
  * (SOUND, EDIT, ENV, LFO, FX, GLO, ARP) are Fune's own, for the focused line's instrument, and HOME or SEQ comes back.
  *
- * Two views. STEP edits a piece of the focused line; ARRANGE (SEQ) edits the line's chain of pieces.
- * The FM-1's black keys come in groups, left to right: trio 1 (F# G# A#), pair 1 (C# D#), trio 2, pair 2, one.
- *
- *   SELECT encoder     the focus along the line: its source, its transforms, "+"; on to the next line
- *   ALGORITHM encoder  on the source: the instrument it plays (a drum kit: a BEAT, a synth: a PAD); on "+": a transform
- *                      to add; on a transform: its kind ("-" removes it)
- *   K1..K4             the focused node's values (the source's: STEPS of the piece, OCT, SCALE, KEY); on a PAD with any
- *                      key held, the selected step's NOTE (ALT NOTE when it alternates), RATCHET, LENGTH, CHANCE
- *   OCT- / OCT+        a PAD's octave       PLAY  start / stop       HOME held + K1  tempo       SEQ  STEP <-> ARRANGE
- *
- * STEP, a PAD:   trio 1   piece <, piece >, copy the piece into the next
- *                pair 1   the selected step's beat (1..4, in binary)
- *                trio 2   step <, step >, clear the step
- *                pair 2   the step's sixteenth within its beat (in binary)
- *                one      alternation on / off
- *                white    the selected step's note: scale degrees 0..15 (lit: its note; half: its alternate); again: a rest
- * STEP, a BEAT:  trio 1 as a PAD's; the other eight black keys the lanes (BD SD CH OH CP LT HT RIM); white: the 16 steps
- * ARRANGE:       white 1..8  pieces A..H: written at the chain's cursor, which moves on    white 9..16  lines 1..8
- *                trio 1   cursor <, cursor >, delete the entry       pair 1   repeat the entry, clear the chain
- *                trio 2   mute, instrument <, instrument >
+ * Four views: STEP edits a piece of the focused line; ARRANGE (SEQ) its chain, the scenes; PERFORM (SHIFT + SEQ) transforms
+ * held on the keys; KEYS (REC) plays the line live and records it. docs/flowwave/README.md: the whole map.
+ * The FM-1's black keys come in groups, left to right: trio 1 (F# G# A#), pair 1 (C# D#), trio 2, pair 2, one. The one is
+ * SHIFT in every view (held).
  */
 #ifndef FL_UI_H
 #define FL_UI_H
@@ -30,26 +14,37 @@
 #include "fl_graph.h"
 #include "fl_sched.h"
 
-enum { FL_VIEW_STEP, FL_VIEW_ARRANGE };
+enum { FL_VIEW_STEP, FL_VIEW_ARRANGE, FL_VIEW_PERFORM, FL_VIEW_KEYS };
 
 typedef struct {
     FlProject proj;
     FlSched *sched;
     KApp *app;
-    void (*lock)(int on);   /* (unused now: the scheduler's halves meet under its own lock) */
+    void (*lock)(int on);   /* what keeps the audio out (the live keys' notes) */
     int active, view;
     int line, node;         /* the focus: node 0 the source, 1..nxf the transforms, nxf + 1 the "+" slot */
     int piece[FL_LINES];    /* each line's piece in hand */
     int lane[FL_LINES];     /* each Beat line's lane in hand */
-    int cursor;             /* a Pad's selected step */
+    int cursor;             /* the selected step (a Pad's; a Beat's last struck) */
     int arr;                /* ARRANGE: the chain's cursor */
     int add_kind;           /* the "+" slot's choice */
-    int keys_down;          /* a Pad's keys held: the knobs are the selected step's */
+    int keys_down;          /* keys held (not SHIFT): a Pad's knobs are the selected step's */
+    uint32_t held;          /* the keys held (bit id) */
+    int shift;
     int home_held, swallow_home_up;
     int compile_failed;
+    FlPiece clip;           /* SHIFT + trio 1: copied, pasted */
+    int clip_full;
+    int scene;              /* the scene last recalled or stored, -1 none */
+    uint16_t perf_latch;    /* PERFORM: transforms latched on (SHIFT + the key) */
+    int rec;                /* KEYS: recording into the piece playing */
+    int keys_oct;           /* KEYS: the white keys' degrees moved by this */
+    struct { int8_t inst, note, drum, step, piece; float at; } live[27];   /* KEYS: each key's note sounding (note -1 none) */
+    uint32_t rec_ms; int rec_step;   /* (a chord: keys struck together go to one step) */
     GCanvas *cv;            /* where it draws: the host's (the FM-1: Fune's own canvas), or own_cv */
     GCanvas own_cv;
     KTheme th;
+    uint32_t now_ms;
 } FlUi;
 
 /* canvas: a 240 x 240 canvas to draw on (shared with Fune's UI on the FM-1: no second 115 KB), or NULL for one of its own */

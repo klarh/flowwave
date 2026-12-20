@@ -14,10 +14,12 @@ static KAudio *audio;
 static void lock(int l) { if (dev) { if (l) SDL_LockAudioDevice(dev); else SDL_UnlockAudioDevice(dev); } }
 static int hook(KApp *a, const KAction *e) { (void)a; return fl_ui_action(&ui, e); }
 static void note(void *ctx, int t, int n, int vel, int on_) { k_audio_note((KAudio *)ctx, t, n, vel, on_); }
+static void locks(void *ctx, int t, int n, int drum, const uint8_t *lk) { (void)drum; k_audio_flow_locks((KAudio *)ctx, t, n, lk); }
 
 int flow_host_init(KApp *app)
 {
     fl_sched_init(&sched, 48000, note, NULL);
+    sched.locks = locks;
     if (!fl_ui_init(&ui, app, &sched, NULL, NULL)) return 0;
     k_flow_hook = hook;
     on = 1;

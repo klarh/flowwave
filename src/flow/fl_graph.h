@@ -19,25 +19,38 @@
 #define FL_STEPS 16
 #define FL_LANES 8          /* Fune's drum lanes: BD SD CH OH CP LT HT RIM */
 #define FL_PARAMS 4         /* a node's values (the four knobs) */
+#define FL_CHORD 2          /* a Pad step's notes besides its own: up to a triad */
+#define FL_LOCKS 4          /* a step's locks: the instrument's four macros (a kit: its lane's TUNE DCAY CRSH HUMN) */
+#define FL_LOCK_NONE 0xFF
+#define FL_NO_NOTE (-128)
+#define FL_SCENES 8
+#define FL_HOLD_NONE 0xFF
 
 typedef enum {
     FK_NONE,                /* an empty transform slot (turned to none: removed when the focus leaves it) */
     FK_PAD, FK_BEAT,        /* a line's kind (its instrument's: a drum kit plays a Beat) */
     FK_FAST, FK_SLOW, FK_REV, FK_PALIN, FK_PLY, FK_DEGRADE, FK_EUCLID, FK_LATE, FK_EVERY,   /* transforms */
+    FK_SWING, FK_OFF, FK_ITER, FK_CHUNK, FK_SOMETIMES,
     FK_COUNT
 } FlKind;
 #define FK_FIRST_XF FK_FAST
-#define FK_LAST_XF FK_EVERY
+#define FK_LAST_XF FK_SOMETIMES
 
-/* a Pad step: on, its scale degree, and the per-step modifiers (mini-notation's *, @, ?, < >) */
+/* a step condition: which of the piece's turns it plays on (mini-notation's < >: 2:4 is "<~ d ~ ~>"); 0 always */
+#define FL_CONDS 17
+const char *fl_cond_name(int c);
+
+/* a Pad step: on, its scale degree (and up to two more: a chord), and the per-step modifiers (mini-notation's *, @, ?, < >).
+ * A Beat's steps are its lanes' bits; their locks are kept here too. */
 typedef struct {
     uint8_t on;
     int8_t deg;             /* scale degree, -24 .. 48 */
     uint8_t ratchet;        /* 1..4: "d*n" */
     uint8_t len;            /* 1..4: "d@n", the following steps held */
     uint8_t chance;         /* 0..3: always, 75 %, 50 %, 25 %: "d?0.25" ... */
-    uint8_t alt_on;         /* alternation: "<d a>" */
-    int8_t alt;
+    uint8_t cond;           /* 0..FL_CONDS-1 */
+    int8_t chord[FL_CHORD]; /* more degrees sounding with it ("[d,c,e]"), FL_NO_NOTE none */
+    uint8_t lk[FL_LOCKS];   /* locked values, 0..200 across the parameter's range; FL_LOCK_NONE: the instrument's own */
 } FlStep;
 
 typedef struct {
@@ -59,8 +72,19 @@ typedef struct {
     uint8_t nxf;
 } FlLine;
 
+/* a scene: which lines are muted and which hold one piece (FL_HOLD_NONE: they play their chain) */
+typedef struct { uint8_t used, mute; uint8_t hold[FL_LINES]; } FlScene;
+
+/* perform: transforms held on the keys, over the lines picked (bits) */
+enum { FX_FAST2, FX_HALF, FX_REV, FX_PLY2, FX_PLY4, FX_THIN, FX_ECHO, FX_NUDGE, FX_ITER4, FX_SWING8, FL_PERF_N };
+const char *fl_perf_name(int k);
+
 typedef struct {
     FlLine line[FL_LINES];
+    uint8_t hold[FL_LINES]; /* a line holding one piece (looped) instead of its chain; FL_HOLD_NONE: its chain */
+    FlScene scene[FL_SCENES];
+    uint16_t perf;          /* the perform transforms held (bit FX_*), in key order */
+    uint8_t perf_lines;     /* the lines they act on */
     uint16_t bpm;           /* one cycle is one bar of four beats: cps = bpm / 240 */
 } FlProject;
 
@@ -74,6 +98,7 @@ typedef struct {
 typedef struct {
     FPool pool;
     FlOut out[FL_LINES];
+    const FlProject *proj;  /* (where the locks are read, at the note: an edit to one is heard at once) */
     uint32_t gen;
 } FlProgram;
 
@@ -97,10 +122,16 @@ void fl_src_param_delta(FlLine *l, FlPiece *pc, int i, int d);
 
 /* a piece as mini-notation (what fl_mini parses); flags gets FL_MINI_DRUMS for a Beat. Returns its length. */
 int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags);
+int fl_piece_locked(const FlLine *l, const FlPiece *pc);   /* any step locks something */
+int fl_step_locked(const FlStep *s);
 /* a line's code. FL_CODE_STRUDEL: as Strudel's REPL reads it (n(cat("..", ..)).scale(..).fast(2)); FL_CODE_TEST: the
  * values alone (cat(mini(".."), ..).fast(2): scale degrees or drum names), for the differential test. Returns its length. */
 enum { FL_CODE_STRUDEL, FL_CODE_TEST };
 int fl_line_code(const FlLine *l, char *buf, int len, int style);
+/* a line's code as it plays in the project: its hold and the perform transforms on it too */
+int fl_project_line_code(const FlProject *p, int line, char *buf, int len, int style);
+/* the chain it plays: its own, or the piece it holds; returns the entries */
+int fl_line_chain(const FlProject *p, int line, const uint8_t **chain);
 /* compile the project; 0, or -1 when something did not fit (the line that failed plays nothing) */
 int fl_compile(const FlProject *p, FlProgram *out);
 /* an event's value as a MIDI note (a Pad's degree through its scale) or a lane; -1: none */

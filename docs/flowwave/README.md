@@ -100,24 +100,39 @@ fewer overlapping notes.
   a hat line on the drum kit, or a bass and a counter-line on one synth. A line's kind follows its instrument: a drum
   kit plays a BEAT (drum lanes), a synth plays a PAD (scale degrees).
 - **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
-- **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle.
-- **Transforms:** up to 6 per line, applied to the whole chain.
+- **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length, chance, a condition and four locks.
+- **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle. A line can instead
+  hold one piece, looping it.
+- **Transforms:** up to 6 per line, applied to the whole chain: FAST SLOW REV PALIN PLY DEGRADE EUCLID LATE EVERY SWING
+  OFF ITER CHUNK SOMETIMES.
+- **Scenes:** 8 snapshots of which lines are muted and which hold a piece. Recalled at the next bar.
+- **Perform:** transforms held on the black keys over the lines picked. Each lands at the next 16th.
 
-A line compiles to Strudel code. Each distinct piece is one mini-notation string, so a repeated piece plays the same each
-time, as in Strudel. Example: `n(cat("0 ~@3 2", "0 ~@3 2", "7 ~ 4")).scale("C2:major").fast(2)`.
-`tests/flow/run.sh` checks 300 random lines against Strudel 1.3.0, covering chains, chances, ratchets, alternation and
-transforms.
+A line compiles to Strudel code, and the code view shows it as it plays, including holds and perform transforms. For
+example: `n(cat("<~ [0,2,4]*2 ~ ~> ~@3 2", "7 ~ 4")).scale("C2:major").swingBy(1/3, 8)`.
+`tests/flow/run.sh` checks random lines (300 by default) against Strudel 1.3.0, covering chains, chords, conditions,
+chances, ratchets, locked pieces and every transform.
+
+**Conditions** pick which of a piece's turns a step plays on. `2:4` plays on the second of every four (`<~ x ~ ~>`), and
+`NOT 2:4` on the other three. A turn is counted per chain entry, as in Strudel's `cat`.
+
+**Locks** are per-step values for the instrument's four macros (for example CUT RES DTN DRV on an analog synth; a kit's
+TUNE DCAY CRSH HUMN for the lane struck). They take hold when the step's note starts and last until the next note on
+that instrument. Locks are read live, so a change is heard at the next note. A locked piece is written out step by step in
+the code (no `[...]*4` shortening), so each event can be traced to its step.
 
 ## Controls (Flow)
 
 The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C# D#), trio 2, pair 2, and one.
+**The one is SHIFT** in every view (hold it).
 
 | Control | Does |
 | --- | --- |
 | SELECT encoder | the focus along the line: its source, its transforms, "+". Then on to the next line |
 | ALGORITHM encoder | on the source: the instrument the line plays. On "+": adds a transform. On a transform: its kind ("-" removes it) |
-| K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, OCT, SCALE, KEY). On a PAD with any key held: the selected step's NOTE (ALT NOTE when it alternates), RATCHET, LENGTH, CHANCE |
-| SEQ | switches between STEP and ARRANGE |
+| K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, OCT, SCALE, KEY) |
+| SEQ | STEP and ARRANGE. SHIFT + SEQ: PERFORM. From PERFORM or KEYS: back to STEP |
+| REC | KEYS (again: back to STEP) |
 | OCT- / OCT+ | a PAD's octave |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
@@ -125,27 +140,39 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 
 **STEP, on a PAD line:**
 
-| Keys | Do |
-| --- | --- |
-| trio 1 | piece <, piece >, copy the piece into the next one |
-| pair 1 | the selected step's beat (1–4), in binary: lit when set, press to flip |
-| trio 2 | step <, step >, clear the step |
-| pair 2 | the step's sixteenth within its beat, in binary |
-| one | alternation on/off (lit at half while on) |
-| white | the selected step's note, as scale degrees 0–15. Lit: its note; half: its alternate. Its note again makes a rest |
+| Keys | Do | With SHIFT |
+| --- | --- | --- |
+| trio 1 | piece <, piece >, copy the piece into the next one | copy, paste, clear the piece |
+| pair 1 | the selected step's beat (1–4), in binary: lit when set, press to flip | |
+| trio 2 | step <, step >, clear the step | (third key) clear the step's locks |
+| pair 2 | the step's sixteenth within its beat, in binary | |
+| white | the step's note, as scale degrees 0–15 (lit). Its note again makes a rest | a chord note in or out (lit at half) |
+| K1..K4, a key held | COND, RATCHET, LENGTH, CHANCE of the selected step | (SHIFT held) the step's four locks |
 
-**STEP, on a BEAT line:** trio 1 works as on a PAD. The other eight black keys pick the lane (BD SD CH OH CP LT HT RIM),
-and the selected one is lit at half. The white keys are the 16 steps: lit when on, and the playing step flips.
+**STEP, on a BEAT line:** trio 1 works as on a PAD. Pair 1, trio 2 and pair 2 pick the lane (BD SD CH OH CP LT HT);
+SHIFT + the last of them picks RIM, and SHIFT + the third of trio 2 clears the lane. The white keys are the 16 steps:
+lit when on, and the playing step flips. Hold a step and turn K1..K4 to lock it.
 
 **ARRANGE:**
 
-| Keys | Do |
-| --- | --- |
-| white 1–8 | pieces A–H: written at the chain's cursor, which then moves on. At the end, the piece is appended |
-| white 9–16 | lines 1–8 |
-| trio 1 | cursor <, cursor >, delete the entry |
-| pair 1 | repeat the entry after itself, clear the chain (to the piece in hand) |
-| trio 2 | mute, instrument <, instrument > |
+| Keys | Do | With SHIFT |
+| --- | --- | --- |
+| white 1–8 | pieces A–H: written at the chain's cursor, which then moves on | recall scene 1–8 (at the next bar) |
+| white 9–16 | lines 1–8 | store scene 1–8 |
+| trio 1 | cursor <, cursor >, delete the entry | |
+| pair 1 | repeat the entry after itself, clear the chain (to the piece in hand) | |
+| trio 2 | mute, instrument <, instrument > | |
+| pair 2 | hold the piece in hand (the line loops it), every line back to its chain | |
+
+**PERFORM:** each of the first ten black keys turns on a transform while it's held: FAST HALF REV | PLY2 PLY4 | THIN
+ECHO NUDGE | ITER SWING. SHIFT + the key latches it on until it's pressed again with SHIFT. White 1–8 pick the lines the
+transforms act on (all at first), and white 9–16 mute lines 1–8. Changes land at the next 16th. Leaving PERFORM turns
+every transform off.
+
+**KEYS:** the white keys play the line's instrument live: scale degrees 0–15 on a PAD, the lanes on a BEAT. Pair 1 moves
+the keys down or up an octave of the scale. The third key of trio 1 arms recording. Recording only happens while
+playing: each key is written into the piece playing at the nearest step, keys struck together become a chord, and a key
+held longer gives the step its length. Trio 1's first two keys pick the piece; SHIFT + the third key of trio 2 clears it.
 
 ## Status (2026-12-19)
 

@@ -401,6 +401,7 @@ static FlSched fl_sched;
 static FlUi fl_ui;
 static uint8_t fl_on;
 static void fl_note(void *ctx, int t, int n, int vel, int on) { (void)ctx; k_audio_note(&audio, t, n, vel, on); }
+static void fl_locks(void *ctx, int t, int n, int drum, const uint8_t *lk) { (void)ctx; (void)drum; k_audio_flow_locks(&audio, t, n, lk); }
 static void fl_render(void *ctx, uint32_t off, uint32_t n) { k_audio_render_s32(&audio, (int32_t *)ctx + 2u * off, n); }
 static void fl_lock(int l) { if (l) fm1_irq_mask(FM1_IRQ_ALNK0); else fm1_irq_unmask(FM1_IRQ_ALNK0); }
 static int fl_hook(KApp *a, const KAction *e) { (void)a; return fl_ui_action(&fl_ui, e); }
@@ -1324,6 +1325,7 @@ static void app_main(void)
 #if FLOWWAVE
     /* Flow: over the song just loaded (its sounds), drawing on the UI's own canvas. Before the audio starts. */
     fl_sched_init(&fl_sched, AUDIO_RATE, fl_note, NULL);
+    fl_sched.locks = fl_locks;
     if (fl_ui_init(&fl_ui, &app, &fl_sched, NULL, (GCanvas *)ui_draw_canvas())) {
         fl_ui.lock = fl_lock;
         k_flow_hook = fl_hook;

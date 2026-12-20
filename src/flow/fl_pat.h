@@ -15,7 +15,7 @@
 
 /* An event's value: a note (MIDI number, or a scale degree when kind is FV_DEGREE), a drum lane, a velocity. */
 enum { FV_NOTE, FV_DEGREE, FV_LANE };
-typedef struct { int16_t n; uint8_t kind, vel; } FVal;
+typedef struct { int16_t n; uint8_t kind, vel, tag; } FVal;   /* tag: the step it came from (flowwave's locks), 0 none */
 
 typedef struct { FRat b, e; } FSpan;
 
@@ -44,8 +44,12 @@ typedef enum {
     FP_REV,         /* kid */
     FP_PLY,         /* kid, i0 = times */
     FP_EUCLID,      /* kid, i0 pulses, i1 steps, i2 rotation */
-    FP_DEGRADE,     /* kid, r = amount, i0 = seed (mini '?': rand early by seed * 0.0003; kept when rand > amount) */
+    FP_DEGRADE,     /* kid, r = amount, i0 = seed (mini '?': rand early by seed * 0.0003; kept when rand > amount; i1: the
+                     * opposite, kept when rand < amount: Strudel's undegradeBy(1 - amount)) */
     FP_OF,          /* kids[0] transformed, kids[1] plain; i0 = n, i1 = which cycle mod n gets the transform (firstOf: 0, lastOf: n-1) */
+    FP_ADD,         /* kid, i0 added to each value (not a drum's) */
+    FP_SWING,       /* kid, i0 = n, r = swing: Strudel's swingBy(r, n) (each 1/n's second half later by r/2 of it) */
+    FP_CHUNK,       /* kids[0] transformed, kids[1] plain; i0 = n: Strudel's fastChunk (cycle c: its (c mod n)th 1/n transformed) */
     FP_COUNT
 } FOp;
 
@@ -81,6 +85,10 @@ int fl_degrade(FPool *p, int kid, FRat amount, int seed);
 int fl_first_of(FPool *p, int n, int transformed, int plain);
 int fl_last_of(FPool *p, int n, int transformed, int plain);
 int fl_palindrome(FPool *p, int kid);
+int fl_add(FPool *p, int kid, int n);
+int fl_swing(FPool *p, int kid, FRat swing, int n);
+int fl_chunk(FPool *p, int n, int transformed, int plain);
+int fl_undegrade(FPool *p, int kid, FRat amount);   /* kept when rand < amount */
 
 /* query: appends the events of `node` in span to a; returns the number appended or -1 (overflow) */
 int fl_query(const FPool *p, int node, FSpan span, FArena *a);

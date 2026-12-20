@@ -53,7 +53,7 @@ int fl_mini_atom(const char *a, int len, int flags, FVal *v)
 {
     static const int chroma[7] = {9, 11, 0, 2, 4, 5, 7};   /* a b c d e f g */
     int i = 0, n, oct = 3, neg = 0;
-    v->vel = 100;
+    v->vel = 100; v->tag = 0;
     if (len <= 0) return -1;
     if ((a[0] >= '0' && a[0] <= '9') || (a[0] == '-' && len > 1)) {
         n = 0;
