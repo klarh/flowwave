@@ -16,7 +16,9 @@
 #include <stdint.h>
 #include "kreisel.h"
 #include "kreisel_audio.h"
+#include "gfx.h"
 int sdl_console_open(int port);   /* 0, or -1 (the port taken, no sockets) */
 void sdl_console_poll(KApp *app, const KAudio *audio, uint32_t ms);   /* the main loop: a client, its lines, the replies */
 void sdl_console_close(void);
+const GCanvas *sdl_frame_canvas(void);   /* flowwave: what the screen shows now (main.c) */
 #endif

@@ -125,10 +125,13 @@ int k_link_sends(KActionType t)
     }
 }
 
+int (*k_flow_hook)(KApp *a, const KAction *e);   /* flowwave: the Flow layer takes the controls first (src/flow/fl_ui.h) */
+
 void k_dispatch(KApp *a, KAction e)
 {
     KVal before[K_MAX_PARAMS];
     int t, pg, n, i, sent = 0, kind;
+    if (k_flow_hook && k_flow_hook(a, &e)) return;
     if (!link_tx || link_busy || (kind = k_link_sends(e.type)) == 0) { k_dispatch_local(a, e); return; }
     t = a->track; pg = a->page;
     n = k_page_count(a, (KPage)pg);

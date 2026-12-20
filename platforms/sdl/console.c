@@ -3,6 +3,7 @@
  *
  * The SDL builds' console (console.h): the FM-1's commands for driving the app, over a TCP port on 127.0.0.1. */
 #include "console.h"
+#include "blit.h"
 #include "kreisel_save.h"
 #include "kreisel_song.h"
 #include "kreisel_version.h"
@@ -164,6 +165,15 @@ static void run(KApp *a, const KAudio *au, const char *p, uint32_t ms)
     } else if (!strcmp(w, "track")) {
         if (!num(&p, &x) || x < 1 || x > K_TRACKS) { reply("err track N"); return; }
         act(a, K_ACT_TRACK_DELTA, x - 1 - a->track, 0, ms);
+        reply("ok");
+    } else if (!strcmp(w, "shot")) {   /* flowwave: shot FILE.bmp, the screen as it is now */
+        const char *f = word(&p);
+        if (!f) { reply("err shot FILE"); return; }
+        reply(sdl_blit_save(f, sdl_frame_canvas()) == 0 ? "ok" : "err shot");
+    } else if (!strcmp(w, "home")) {   /* flowwave: home down|up (HOME held: with a knob, the tempo) */
+        const char *d = word(&p);
+        if (!d || (strcmp(d, "down") && strcmp(d, "up"))) { reply("err home down|up"); return; }
+        act(a, !strcmp(d, "down") ? K_ACT_HOME_DOWN : K_ACT_HOME_UP, 0, 0, ms);
         reply("ok");
     } else if (!strcmp(w, "play")) {
         act(a, K_ACT_PLAY, 0, 0, ms);

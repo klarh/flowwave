@@ -624,6 +624,7 @@ enum { K_LINK_NOTE, K_LINK_LANE, K_LINK_BEND, K_LINK_MOD, K_LINK_CC, K_LINK_COUN
 void k_link_emit(const KApp *app, int kind, int a, int b);
 void k_link_played(const KApp *app, int kind, int a, int b, int track);   /* played here, to be shown on the other screen (track -1: in hand) */
 void k_dispatch(KApp *app, KAction action);        /* kreisel_link.c: k_dispatch_local, and with the link on the same action sent to the other screen */
+extern int (*k_flow_hook)(KApp *app, const KAction *action);   /* flowwave: 1 when the Flow layer took the action (k_dispatch then does nothing) */
 void k_dispatch_local(KApp *app, KAction action);
 #if K_WITH_SAMPLES
 /* (Linux and macOS) the platform's look at an action first: 1 when it took it (the Sampler's page: REC records the input, PRESETS

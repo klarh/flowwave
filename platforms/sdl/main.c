@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+#include "flow_host.h"
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,11 +40,16 @@ static volatile sig_atomic_t quit_signal;
 static void on_quit_signal(int sig) { quit_signal = sig; }
 
 /* Render callback: only KAudio is accessed on the SDL audio thread. */
+/* flowwave: the frame, Flow's while it has the screen */
+const GCanvas *sdl_frame_canvas(void){return flow_host_active()?flow_host_canvas():ui_draw_canvas();}
+#define frame_canvas sdl_frame_canvas
+static int draw_frame(KApp *app,KCursorVisual *cursor,uint32_t now){int b=0;if(flow_host_active()){flow_host_draw(now,&b);return b;}return ui_draw(app,cursor,now);}
+
 static void audio_callback(void *userdata, Uint8 *bytes, int length)
 {
     const size_t frames = (size_t)length / (sizeof(float) * 2u);
     sdl_link_audio((KAudio *)userdata, (uint32_t)frames);   /* (Ableton Link: the steps to the session's bar) */
-    k_audio_render((KAudio *)userdata, (float *)bytes, frames);
+    flow_host_render((KAudio *)userdata, (float *)bytes, frames);   /* (k_audio_render, with Flow's notes between its slices) */
 }
 
 static void process_event(KApp *app,SDL_Event *e,SDL_Renderer *r,int *running){
@@ -78,7 +84,7 @@ static void usage(void){
 
 int main(int argc,char **argv){
     const KProfile *profile=k_profile_find("mac");   /* the desktop's own: 640 x 360, a mouse (--profile another device, --size any screen) */
-    const char *shot=NULL,*shot_all=NULL,*panel_name=NULL,*open_path=NULL;int page=0,i,menu=0,touch=-1,free_input=0,font=-1,fullscreen=0;const char*fb_path=NULL,*keys_path=NULL;int console_port=0;KThemeId theme=K_THEME_DARK;
+    const char *shot=NULL,*shot_all=NULL,*panel_name=NULL,*open_path=NULL;int page=0,i,menu=0,touch=-1,free_input=0,font=-1,fullscreen=0;const char*fb_path=NULL,*keys_path=NULL;int console_port=0;KThemeId theme=K_THEME_DARK;int no_flow=0;
     for(i=1;i<argc;i++){
         if(!strcmp(argv[i],"--profile")&&i+1<argc){
             profile=k_profile_find(argv[++i]);
@@ -101,6 +107,7 @@ int main(int argc,char **argv){
         else if(!strcmp(argv[i],"--audio-devices"))return list_audio_devices();
         else if(!strcmp(argv[i],"--menu"))menu=1;
         else if(!strcmp(argv[i],"--free"))free_input=1;   /* every input, whatever the device has (for testing) */
+        else if(!strcmp(argv[i],"--no-flow"))no_flow=1;   /* flowwave: Fune's own screens only */
         else if(!strcmp(argv[i],"--fullscreen"))fullscreen=1;   /* the whole screen (a device under a window manager: the Cardputer Zero's labwc) */
         else if(!strcmp(argv[i],"--fb")&&i+1<argc)fb_path=argv[++i];   /* a Linux framebuffer, no window (the Cardputer Zero's LCD: platforms/sdl/fbdev.c) */
         else if(!strcmp(argv[i],"--keys")&&i+1<argc)keys_path=argv[++i];
@@ -186,6 +193,7 @@ int main(int argc,char **argv){
         }
     }
     if(open_path)desk_open_file(&app,open_path);   /* over the session: the file asked for */
+    if(!no_flow&&profile==k_profile_find("fm1")&&!flow_host_init(&app))fprintf(stderr,"flow: not started\n");   /* flowwave: the FM-1's screen is Flow's */
     sdl_input_set(free_input?~0u:profile->input|(panel_name?K_IN_KNOBS|K_IN_KEYS:0));   /* a device is given the controls it has */
     if(page>0&&page<K_PAGE_COUNT)k_open_page(&app,(KPage)page);
     if(menu)k_dispatch(&app,(KAction){K_ACT_PAGE_MENU,0,0,0});
@@ -194,11 +202,11 @@ int main(int argc,char **argv){
         uint32_t t0=SDL_GetTicks();
         for(i=0;i<3;i++){   /* the first frame places the focus rectangles; the others let a card open (200 ms apart) */
             SDL_SetRenderDrawColor(renderer,8,8,8,255);SDL_RenderClear(renderer);
-            ui_draw(&app,&cursor,t0+(uint32_t)i*200);sdl_blit(renderer,ui_draw_canvas());
+            draw_frame(&app,&cursor,t0+(uint32_t)i*200);sdl_blit(renderer,frame_canvas());
             if(panel_origin()>=0)panel_draw(renderer,&app);
         }
         i=0;
-        if(shot)i|=sdl_blit_save(shot,ui_draw_canvas());
+        if(shot)i|=sdl_blit_save(shot,frame_canvas());
         if(shot_all){
             int ow,oh;SDL_GetRendererOutputSize(renderer,&ow,&oh);
             SDL_Surface*s=SDL_CreateRGBSurfaceWithFormat(0,ow,oh,32,SDL_PIXELFORMAT_ARGB8888);
@@ -240,6 +248,7 @@ int main(int argc,char **argv){
             k_audio_init(&audio,(uint32_t)have.freq);
             sdl_link_format((uint32_t)have.freq,(uint32_t)have.samples);   /* (a buffer between the render and the speaker) */
             k_audio_sync(&audio,&app);
+            flow_host_audio(audio_dev,&audio,(uint32_t)have.freq);
             SDL_PauseAudioDevice(audio_dev,0);
         }else fprintf(stderr,"audio unavailable (silent UI): %s\n",SDL_GetError());
     }else fprintf(stderr,"audio subsystem unavailable (silent UI): %s\n",SDL_GetError());
@@ -303,7 +312,7 @@ int main(int argc,char **argv){
             continue;
         }
         SDL_SetRenderDrawColor(renderer,8,8,8,255);SDL_RenderClear(renderer);
-        busy=ui_draw(&app,&cursor,SDL_GetTicks());sdl_blit(renderer,ui_draw_canvas());
+        busy=draw_frame(&app,&cursor,SDL_GetTicks());sdl_blit(renderer,frame_canvas());
         if(panel_origin()>=0)panel_draw(renderer,&app);
         SDL_RenderPresent(renderer);
         if(busy)SDL_Delay(1);

@@ -401,7 +401,7 @@ int fl_query(const FPool *p, int node, FSpan s, FArena *a)
 int fl_val_str(FVal v, char *buf, int n)
 {
     static const char *names[12] = {"c", "db", "d", "eb", "e", "f", "gb", "g", "ab", "a", "bb", "b"};
-    static const char *lanes[] = {"bd", "sd", "hh", "oh", "cp", "lt", "mt", "ht", "rim", "cr", "rd", "cb"};
+    static const char *lanes[] = {"bd", "sd", "hh", "oh", "cp", "lt", "ht", "rim", "cr", "rd", "cb", "mt"};
     int len = 0;
     if (n <= 0) return 0;
     if (v.kind == FV_NOTE && v.n >= 0 && v.n < 128) {

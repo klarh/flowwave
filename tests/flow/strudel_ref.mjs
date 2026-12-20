@@ -11,7 +11,7 @@ let cycles = 4;
 const drums = args.includes('--drums');
 const ci = args.indexOf('--cycles');
 if (ci >= 0) cycles = Number(args[ci + 1]);
-const DRUMS = ['bd', 'sd', 'hh', 'oh', 'cp', 'lt', 'mt', 'ht', 'rim', 'cr', 'rd', 'cb'];
+const DRUMS = ['bd', 'sd', 'hh', 'oh', 'cp', 'lt', 'ht', 'rim', 'cr', 'rd', 'cb', 'mt'];
 
 const frac = (f) => {
   // fraction.js: s (sign), n, d; (numbers or BigInts depending on its version)

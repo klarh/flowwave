@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * flowwave: the Flow screen and controls, over Fune. Flow owns the screen and the controls while active; the sound pages
+ * (SOUND, EDIT, ENV, LFO, FX, GLO, ARP) are Fune's own, for the track in hand, and HOME or SEQ comes back to Flow.
+ *
+ * Controls (the FM-1's):
+ *   SELECT encoder     the focus: along a track's chain, then on to the next track (its last place is the "+" slot)
+ *   ALGORITHM encoder  the focused node's kind (on "+": a transform to add; on a transform: "-" removes it)
+ *   K1..K4             the focused node's values; with a white key held, that step's: NOTE, RATCHET, LENGTH, CHANCE
+ *   white keys         the source's 16 steps: tap toggles, hold and turn a knob to shape the step
+ *   black keys         on a BEAT: the lane in hand (first eight); on a PAD with a step held: alternate note on/off
+ *   OCT- / OCT+        the PAD's octave
+ *   PLAY               start / stop (from the top)
+ *   HOME held + K1     tempo
+ */
+#ifndef FL_UI_H
+#define FL_UI_H
+#include "kreisel.h"
+#include "gfx.h"
+#include "fl_graph.h"
+#include "fl_sched.h"
+
+typedef struct {
+    FlProject proj;
+    FlSched *sched;
+    KApp *app;
+    void (*lock)(int on);   /* keeps the audio out while the scheduler's programs change (NULL: no audio) */
+    int active;
+    int track, node;        /* the focus; node == the chain's length: the "+" slot */
+    int add_kind;           /* the "+" slot's choice */
+    int held_step, held_used, held_was_on;
+    int home_held, swallow_home_up;
+    int compile_failed;
+    GCanvas cv;
+    KTheme th;
+} FlUi;
+
+int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on));
+/* an action from the controls: 1 if Flow took it, 0 to let Fune have it */
+int fl_ui_action(FlUi *u, const KAction *e);
+/* the frame (when active); returns 1 while it moves (playing) */
+int fl_ui_draw(FlUi *u, uint32_t now_ms);
+const GCanvas *fl_ui_canvas(const FlUi *u);
+void fl_ui_publish(FlUi *u);   /* compile and hand the project to the scheduler */
+
+#endif

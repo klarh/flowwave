@@ -14,7 +14,7 @@ typedef struct {
     int seed, flags;
 } Mini;
 
-static const char *const DRUMS[] = {"bd", "sd", "hh", "oh", "cp", "lt", "mt", "ht", "rim", "cr", "rd", "cb"};
+static const char *const DRUMS[] = {"bd", "sd", "hh", "oh", "cp", "lt", "ht", "rim", "cr", "rd", "cb", "mt"};   /* (the first eight: Fune's drum lanes, in order) */
 
 int fl_mini_drum_count(void) { return (int)(sizeof DRUMS / sizeof *DRUMS); }
 const char *fl_mini_drum_name(int lane) { return lane >= 0 && lane < fl_mini_drum_count() ? DRUMS[lane] : "?"; }
