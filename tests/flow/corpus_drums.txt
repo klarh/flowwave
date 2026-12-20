@@ -1,0 +1,7 @@
+# drum names as lanes (FL_MINI_DRUMS)
+bd sd
+bd*2 [~ sd] hh*4
+[bd, hh*8]
+bd(3,8) sd
+<bd sd> hh?
+bd*16?

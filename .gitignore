@@ -10,3 +10,4 @@ build_*/
 build_asan
 build_rel
 build_sim/
+tests/flow/node_modules/
