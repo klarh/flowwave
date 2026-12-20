@@ -102,7 +102,8 @@ typedef struct {
     uint32_t gen;
 } FlProgram;
 
-void fl_project_init(FlProject *p);
+void fl_project_init(FlProject *p);          /* empty: the lines, their kinds and instruments, no notes */
+void fl_project_demo(FlProject *p);          /* (the tests' and tools'): a beat on line 1 and a bass on line 2 */
 void fl_line_init(FlLine *l, int kind, int inst);
 void fl_piece_init(FlPiece *pc);
 int fl_piece_empty(const FlLine *l, const FlPiece *pc);

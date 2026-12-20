@@ -125,7 +125,13 @@ void fl_project_init(FlProject *p)
     memset(p->hold, FL_HOLD_NONE, sizeof p->hold);
     p->perf_lines = 0xFF;
     for (i = 0; i < FL_LINES; i++) fl_line_init(&p->line[i], kind[i], i % FL_INSTR);
-    /* something to start from: a beat, and a bass line */
+}
+
+
+void fl_project_demo(FlProject *p)
+{
+    int i;
+    fl_project_init(p);
     p->line[0].piece[0].lane[0] = 0x1111;
     p->line[0].piece[0].lane[1] = 0x1010;
     p->line[0].piece[0].lane[2] = 0x5555;

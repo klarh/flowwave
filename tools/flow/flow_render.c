@@ -80,7 +80,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--loop-ms") && i + 1 < argc) loop_ms = (uint32_t)atoi(argv[++i]);
         else out = argv[i];
     k_init(&app);
-    fl_project_init(&proj);
+    fl_project_demo(&proj);
     for (t = 0; t < FL_INSTR; t++)   /* (as fl_ui: instrument 1 the drum kit, the others synths) */
         if (t == 0) k_track_engine(&app, t, drum_engine());
         else if (k_engine_at(app.sound[t])->drum) k_track_engine(&app, t, 0);

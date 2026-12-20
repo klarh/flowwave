@@ -150,7 +150,7 @@ static void test_sched(void)
 {
     Count c;
     memset(&c, 0, sizeof c);
-    fl_project_init(&proj);
+    fl_project_demo(&proj);
     fl_sched_init(&sch, 48000, count_note, &c);
     CHECK(fl_sched_publish(&sch, &proj, NULL) == 0, "compile");
     sch.playing = 1;
@@ -221,7 +221,7 @@ static void test_sched_more(void)
 {
     Count c;
     memset(&c, 0, sizeof c);
-    fl_project_init(&proj);
+    fl_project_demo(&proj);
     fl_sched_init(&sch, 48000, count_note, &c);
     sch.locks = count_locks;
     proj.line[1].piece[0].step[4].lk[2] = 150;   /* (the bass's second note locked) */
