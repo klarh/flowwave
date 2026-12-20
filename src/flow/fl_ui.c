@@ -52,7 +52,6 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
     memset(u, 0, sizeof *u);
     u->app = app; u->sched = sched; u->lock = lock;
     u->active = 1;
-    u->held_step = -1;
     u->add_kind = FK_FAST;
     fl_project_init(&u->proj);
     k_theme(&u->th, K_THEME_DARK);
@@ -102,7 +101,7 @@ static void focus_move(FlUi *u, int d)
             }
         }
     }
-    u->held_step = -1;
+    u->keys_down = 0;
 }
 
 static void kind_turn(FlUi *u, int d)
@@ -135,48 +134,70 @@ static void step_knob(FlUi *u, int k, int d)
 {
     FlNode *src = source(u);
     FlStep *s;
-    if (src->kind != FK_PAD || u->held_step < 0) return;
-    s = &src->u.step[u->held_step];
+    if (src->kind != FK_PAD) return;
+    s = &src->u.step[u->cursor];
     s->on = 1;
     switch (k) {
-    case 0: s->deg = (int8_t)clampi(s->deg + d, -24, 48); break;
+    case 0:   /* the note: the alternate one when it alternates (the main one is the white keys') */
+        if (s->alt_on) s->alt = (int8_t)clampi(s->alt + d, -24, 48);
+        else s->deg = (int8_t)clampi(s->deg + d, -24, 48);
+        break;
     case 1: s->ratchet = (uint8_t)clampi(s->ratchet + d, 1, 4); break;
     case 2: s->len = (uint8_t)clampi(s->len + d, 1, 4); break;
     case 3: s->chance = (uint8_t)clampi(s->chance + d, 0, 3); break;
     }
-    u->held_used = 1;
     fl_ui_publish(u);
+}
+
+/* the black keys on a PAD, left to right: hotkeys, then the selected step in binary */
+enum { BK_PREV, BK_NEXT, BK_BACK4, BK_FIRST, BK_ON4, BK_ALT, BK_CLEAR, BK_BIT8, BK_BIT4, BK_BIT2, BK_BIT1 };
+
+static void cursor_move(FlUi *u, int d, int len)
+{
+    u->cursor = (int)fl_mod64((u->cursor < len ? u->cursor : 0) + d, len);
 }
 
 static void key(FlUi *u, int id, int down)
 {
     FlNode *src = source(u);
     const int len = fl_pad_len(src);
-    if (id < 16) {   /* a white key: a step */
-        if (src->kind == FK_BEAT) {
-            if (down && id < len) { src->u.lane[clampi(src->p[1], 0, FL_LANES - 1)] ^= (uint16_t)(1u << id); fl_ui_publish(u); }
-            return;
-        }
-        if (down) {
-            if (id >= len) return;
-            u->held_step = id; u->held_used = 0;
-            u->held_was_on = src->u.step[id].on;
-            if (!u->held_was_on) { src->u.step[id].on = 1; fl_ui_publish(u); }   /* (heard at once) */
-        } else if (id == u->held_step) {
-            if (u->held_was_on && !u->held_used) { src->u.step[id].on = 0; fl_ui_publish(u); }
-            u->held_step = -1;
-        }
+    if (src->kind == FK_BEAT) {   /* a Beat: the white keys its 16 steps, the black keys its lanes */
+        if (!down) return;
+        if (id < 16) { if (id < len) { src->u.lane[clampi(src->p[1], 0, FL_LANES - 1)] ^= (uint16_t)(1u << id); fl_ui_publish(u); } }
+        else if (id - 16 < FL_LANES) src->p[1] = (int8_t)(id - 16);
         return;
     }
-    if (!down) return;
-    id -= 16;   /* a black key */
-    if (src->kind == FK_BEAT && id < FL_LANES) { src->p[1] = (int8_t)id; return; }
-    if (src->kind == FK_PAD && u->held_step >= 0) {   /* alternation: the step's note and another, a cycle each */
-        FlStep *s = &src->u.step[u->held_step];
-        s->alt_on = !s->alt_on;
-        if (s->alt_on) s->alt = (int8_t)(s->deg + 2);
-        u->held_used = 1;
+    /* a Pad: the black keys pick the step, the white keys are its note (scale degrees 0..15); while any is held, the
+     * knobs are the step's */
+    if (!down) { if (u->keys_down > 0) u->keys_down--; return; }
+    u->keys_down++;
+    if (id < 16) {
+        FlStep *s = &src->u.step[u->cursor];
+        if (s->on && s->deg == id) s->on = 0;   /* its note again: a rest */
+        else { s->on = 1; s->deg = (int8_t)id; }
         fl_ui_publish(u);
+        return;
+    }
+    switch (id - 16) {
+    case BK_PREV: cursor_move(u, -1, len); break;
+    case BK_NEXT: cursor_move(u, 1, len); break;
+    case BK_BACK4: cursor_move(u, -4, len); break;
+    case BK_FIRST: u->cursor = 0; break;
+    case BK_ON4: cursor_move(u, 4, len); break;
+    case BK_ALT: {   /* alternation: the step's note and another, a cycle each */
+        FlStep *s = &src->u.step[u->cursor];
+        s->alt_on = !s->alt_on;
+        if (s->alt_on) { s->on = 1; s->alt = (int8_t)(s->deg + 2); }
+        fl_ui_publish(u);
+        break; }
+    case BK_CLEAR: {
+        FlStep *s = &src->u.step[u->cursor];
+        const int8_t deg = s->deg;
+        memset(s, 0, sizeof *s);
+        s->deg = deg; s->ratchet = 1; s->len = 1;
+        fl_ui_publish(u);
+        break; }
+    default: u->cursor ^= 8 >> (id - 16 - BK_BIT8); break;   /* a bit of the step's number */
     }
 }
 
@@ -203,10 +224,9 @@ int fl_ui_action(FlUi *u, const KAction *e)
             u->app->bpm = u->proj.bpm;
             return 1;
         }
-        if (u->held_step >= 0) { step_knob(u, e->a, d); return 1; }
+        if (u->keys_down > 0 && source(u)->kind == FK_PAD) { step_knob(u, e->a, d); return 1; }
         if (n) {
             fl_param_delta(n, e->a, d);
-            if (n == source(u)) u->held_step = -1;
             fl_ui_publish(u);
         }
         return 1;
@@ -324,24 +344,27 @@ int fl_ui_key_level(FlUi *u, int id)
 {
     enum { FULL = 64 };
     const FlNode *src = source(u);
-    const int len = fl_pad_len(src), beat = src->kind == FK_BEAT;
-    const int lane = clampi(src->p[1], 0, FL_LANES - 1);
+    const int len = fl_pad_len(src);
     if (!u->active) return -1;
-    if (id < 16) {   /* a step: lit when on, dark when off; the step playing turned over */
-        const double pos = u->sched ? fl_sched_shown(u->sched) : -1;
-        const int on = id < len && (beat ? (src->u.lane[lane] >> id) & 1u : src->u.step[id].on);
-        int play = -1;
-        if (id >= len) return 0;
-        if (pos >= 0 && len > 0) play = (int)fl_floor((pos - fl_floor(pos)) * len);
-        if (!beat && id == u->held_step) return FULL;
-        if (id == play) return on ? 0 : FULL;
-        return on ? FULL : 0;
+    if (src->kind == FK_BEAT) {
+        const int lane = clampi(src->p[1], 0, FL_LANES - 1);
+        if (id < 16) {   /* a step: lit when on; the step playing turned over */
+            const double pos = u->sched ? fl_sched_shown(u->sched) : -1;
+            const int on = id < len && ((src->u.lane[lane] >> id) & 1u);
+            const int play = pos >= 0 && len > 0 ? (int)fl_floor((pos - fl_floor(pos)) * len) : -1;
+            if (id >= len) return 0;
+            return id == play ? (on ? 0 : FULL) : on ? FULL : 0;
+        }
+        return id - 16 == lane ? FULL / 2 : 0;   /* the lane in hand (half: a choice, not a step) */
     }
-    id -= 16;
-    if (beat) return id == lane ? FULL / 2 : 0;   /* the lane in hand (half: a choice, not a step) */
-    if (u->held_step >= 0)   /* a Pad step held: the black keys are its alternation */
-        return src->u.step[u->held_step].alt_on ? FULL : FULL / 4;
-    return 0;
+    {   /* a Pad: the white keys the selected step's note (its alternate at half), the black keys its number in binary */
+        const FlStep *s = &src->u.step[u->cursor];
+        if (id < 16) return s->on && s->deg == id ? FULL : s->on && s->alt_on && s->alt == id ? FULL / 2 : 0;
+        id -= 16;
+        if (id >= BK_BIT8) return (u->cursor & (8 >> (id - BK_BIT8))) ? FULL : 0;
+        if (id == BK_ALT) return s->on && s->alt_on ? FULL / 2 : 0;
+        return 0;
+    }
 }
 
 static void draw_grid(FlUi *u, double pos)
@@ -358,7 +381,7 @@ static void draw_grid(FlUi *u, double pos)
     if (src->kind == FK_BEAT) snprintf(b, sizeof b, "BEAT  LANE %s", lanes[clampi(src->p[1], 0, FL_LANES - 1)]);
     else snprintf(b, sizeof b, "PAD  %s %s%d", fl_scale_name(src->p[2]), "", src->p[1]);
     g_pix5(c, x0, GRID_Y, b, t->mid, 1);
-    if (u->held_step >= 0) { snprintf(b, sizeof b, "STEP %d", u->held_step + 1); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
+    if (src->kind == FK_PAD) { snprintf(b, sizeof b, "STEP %d", u->cursor + 1); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
     for (i = 0; i < 16; i++) {
         const int x = x0 + i * cw, inside = i < len;
         uint32_t face = inside ? t->surf : k_mix(t->bg, t->surf, 30);
@@ -383,7 +406,7 @@ static void draw_grid(FlUi *u, double pos)
             if (s->len > 1) held_to = i + s->len - 1;
         }
         if (i == play) g_rrect_frame(c, x, y - 2, cw, h + 4, 3, t->text, face);
-        if (i == u->held_step) g_fill(c, x + 1, y + h + 2, cw - 2, 2, t->accent);
+        if (src->kind == FK_PAD && i == u->cursor) g_fill(c, x + 1, y + h + 2, cw - 2, 2, t->accent);   /* (the selected step) */
         if (i % 4 == 0) g_fill(c, x + 1, y - 4, cw * 4 - 2, 1, t->line);   /* (the beats) */
     }
 }
@@ -435,15 +458,15 @@ static void draw_cards(FlUi *u)
         char name[16] = "", val[24] = "";
         if (u->home_held) {
             if (k == 0) { snprintf(name, sizeof name, "TEMPO"); snprintf(val, sizeof val, "%d", u->proj.bpm); }
-        } else if (u->held_step >= 0 && src->kind == FK_PAD) {
-            const FlStep *s = &src->u.step[u->held_step];
-            snprintf(name, sizeof name, "%s", step_names[k]);
+        } else if (u->keys_down > 0 && src->kind == FK_PAD) {
+            const FlStep *s = &src->u.step[u->cursor];
+            snprintf(name, sizeof name, "%s", k == 0 && s->alt_on ? "ALT NOTE" : step_names[k]);
             if (k == 0) {
                 const FlOut o = {0, 0, (uint8_t)src->p[2], (uint8_t)src->p[3], (uint8_t)src->p[1]};
-                const FVal v = {s->deg, FV_DEGREE, 100};
+                const FVal v = {s->alt_on ? s->alt : s->deg, FV_DEGREE, 100};
                 char nm[8];
                 fl_val_str((FVal){(int16_t)fl_out_note(&o, v), FV_NOTE, 100}, nm, sizeof nm);
-                snprintf(val, sizeof val, "%d %s", s->deg, nm);
+                snprintf(val, sizeof val, "%d %s", s->alt_on ? s->alt : s->deg, nm);
             } else if (k == 1) snprintf(val, sizeof val, "x%d", s->ratchet);
             else if (k == 2) snprintf(val, sizeof val, "%d", s->len);
             else snprintf(val, sizeof val, "%s", chance[s->chance & 3]);

@@ -5,9 +5,13 @@
  * Controls (the FM-1's):
  *   SELECT encoder     the focus: along a track's chain, then on to the next track (its last place is the "+" slot)
  *   ALGORITHM encoder  the focused node's kind (on "+": a transform to add; on a transform: "-" removes it)
- *   K1..K4             the focused node's values; with a white key held, that step's: NOTE, RATCHET, LENGTH, CHANCE
- *   white keys         the source's 16 steps: tap toggles, hold and turn a knob to shape the step
- *   black keys         on a BEAT: the lane in hand (first eight); on a PAD with a step held: alternate note on/off
+ *   K1..K4             the focused node's values; on a PAD with any key held, the selected step's: NOTE (ALT NOTE when it
+ *                      alternates), RATCHET, LENGTH, CHANCE
+ *   PAD  black keys    left to right: step -1, +1, -4, to step 1, +4, alternation on/off, clear the step; then the selected
+ *                      step's number in binary (8 4 2 1: lit when set, a press flips the bit)
+ *   PAD  white keys    the selected step's note: scale degrees 0..15 (lit: its note; half: its alternate); its note again: a rest
+ *   BEAT white keys    the 16 steps: tap toggles (the playing step's light turned over)
+ *   BEAT black keys    the lane in hand (the first eight)
  *   OCT- / OCT+        the PAD's octave
  *   PLAY               start / stop (from the top)
  *   HOME held + K1     tempo
@@ -27,7 +31,8 @@ typedef struct {
     int active;
     int track, node;        /* the focus; node == the chain's length: the "+" slot */
     int add_kind;           /* the "+" slot's choice */
-    int held_step, held_used, held_was_on;
+    int cursor;             /* a Pad's selected step (the black keys' number) */
+    int keys_down;          /* a Pad's keys held: the knobs are the selected step's */
     int home_held, swallow_home_up;
     int compile_failed;
     GCanvas *cv;            /* where it draws: the host's (the FM-1: Fune's own canvas), or own_cv */

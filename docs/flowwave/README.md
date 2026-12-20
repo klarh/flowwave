@@ -99,9 +99,11 @@ fewer overlapping notes.
 | --- | --- |
 | SELECT encoder | the focus: along a track's chain, then on to the next track (each chain ends in "+") |
 | ALGORITHM encoder | the focused node's kind. On "+" it adds a transform; on a transform, "-" removes it; on the source, PAD or BEAT |
-| K1..K4 | the focused node's values. With a white key held, that step's NOTE, RATCHET, LENGTH, CHANCE |
-| white keys | the source's 16 steps: tap to toggle, hold and turn a knob to shape the step. Lit: the step is on; the playing step flips |
-| black keys | on a BEAT, the lane in hand (the first eight; it is lit at half). On a PAD with a step held, alternation on/off |
+| K1..K4 | the focused node's values. On a PAD with any key held, the selected step's NOTE (ALT NOTE when it alternates), RATCHET, LENGTH, CHANCE |
+| PAD: black keys | left to right: step −1, +1, −4, to step 1, +4, alternation on/off, clear the step; then the selected step's number in binary, bits 8 4 2 1 (lit when set, press to flip) |
+| PAD: white keys | the selected step's note, as scale degrees 0..15 (lit: its note; half: its alternate). Press its lit note again for a rest |
+| BEAT: white keys | the 16 steps: tap to toggle. Lit: on; the playing step flips |
+| BEAT: black keys | the lane in hand (the first eight; lit at half) |
 | OCT- / OCT+ | the PAD's octave |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
