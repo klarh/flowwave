@@ -39,6 +39,7 @@ typedef enum {
 /* a step condition: which of the piece's turns it plays on (mini-notation's < >: 2:4 is "<~ d ~ ~>"); 0 always */
 #define FL_CONDS 17
 const char *fl_cond_name(int c);
+int fl_cond_period(int c);   /* the rounds a condition counts over (1:4: 4); 0 none */
 
 /* a Pad step: on, its scale degree (and up to two more: a chord), and the per-step modifiers (mini-notation's *, @, ?, < >).
  * A Beat's steps are its lanes' bits; their locks are kept here too. */

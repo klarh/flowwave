@@ -34,6 +34,7 @@ static const struct { uint8_t a, b, neg; const char *name; } COND[FL_CONDS] = {
     {1, 4, 1, "NOT 1:4"}, {2, 4, 1, "NOT 2:4"}, {3, 4, 1, "NOT 3:4"}, {4, 4, 1, "NOT 4:4"},
 };
 const char *fl_cond_name(int c) { return c >= 0 && c < FL_CONDS ? COND[c].name : "?"; }
+int fl_cond_period(int c) { return c >= 0 && c < FL_CONDS ? COND[c].b : 0; }
 
 static const char *const PERF_NAME[FL_PERF_N] = {"FAST", "HALF", "REV", "PLY 2", "PLY 4", "THIN", "ECHO", "NUDGE", "ITER", "SWING"};
 const char *fl_perf_name(int k) { return k >= 0 && k < FL_PERF_N ? PERF_NAME[k] : "?"; }

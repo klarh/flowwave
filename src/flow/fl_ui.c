@@ -742,10 +742,20 @@ static void draw_header(FlUi *u, double pos)
     if (pos >= 0) {
         const int beat = (int)fl_floor((pos - fl_floor(pos)) * 4.0);
         int i;
-        snprintf(b, sizeof b, "%ld", (long)fl_floor(pos) + 1);
-        g_text(c, 96, 2, GF_S, b, t->text);
-        for (i = 0; i < 4; i++) g_rrect(c, 124 + i * 9, 6, 6, 6, 3, i == beat ? t->accent : k_mix(t->surf, t->text, 25));
-    } else g_text(c, 96, 2, GF_S, "STOP", t->dim);
+        const FlStep *st = &pc(u)->step[u->cursor];
+        const int period = u->view == FL_VIEW_STEP && u->keys_down > 0 ? fl_cond_period(st->cond) : 0;
+        const uint8_t *chain;
+        const int n = fl_line_chain(&u->proj, u->line, &chain);
+        const long round = n ? (long)fl_floor(pos) / n : 0;   /* (each pass of the chain: what a step's condition counts) */
+        int piece = -1, e = playing_entry(u, u->line, pos, NULL, &piece);
+        uint32_t col = t->text;
+        if (period) { snprintf(b, sizeof b, "%ld/%d", round % period + 1, period); col = t->accent; }   /* a step with a condition held */
+        else if (e < 0) snprintf(b, sizeof b, "-");
+        else if (u->proj.hold[u->line] != FL_HOLD_NONE) snprintf(b, sizeof b, "%c HOLD", 'A' + piece);
+        else snprintf(b, sizeof b, "%c %d/%d", 'A' + piece, e + 1, n);   /* the focused line: the piece, its place in the chain */
+        g_text(c, 120 - g_text_w(GF_S, b), 2, GF_S, b, col);
+        for (i = 0; i < 4; i++) g_rrect(c, 126 + i * 9, 6, 6, 6, 3, i == beat ? t->accent : k_mix(t->surf, t->text, 25));
+    } else g_text(c, 120 - g_text_w(GF_S, "STOP"), 2, GF_S, "STOP", t->dim);
     snprintf(b, sizeof b, "%d", u->proj.bpm);
     g_text(c, W - 6 - g_text_w(GF_S, b), 2, GF_S, b, u->home_held ? t->accent : t->text);
     if (u->rec) g_rrect(c, 166, 4, 10, 10, 5, t->rec);
