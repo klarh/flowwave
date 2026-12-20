@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * flowwave: the Flow screen (240 x 240) and its controls (fl_ui.h; docs/flowwave/README.md: the map) */
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "fl_ui.h"
@@ -66,6 +67,15 @@ static int kinds_follow(FlUi *u)
 
 #define TOAST_MS 1500u
 static void toast_show(FlUi *u) { u->toast_ms = u->now_ms ? u->now_ms : 1; }
+/* what a press just did, in a word or two over the nodes */
+static void say(FlUi *u, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(u->toast, sizeof u->toast, fmt, ap);
+    va_end(ap);
+    toast_show(u);
+}
 /* the line's instrument and its sound, named for a moment (PRESETS, ALGORITHM, a black key) */
 static void sound_toast(FlUi *u)
 {
@@ -246,14 +256,17 @@ static void piece_keys(FlUi *u, int b)
     FlLine *l = ln(u);
     int *p = &u->piece[u->line];
     if (u->shift) {
-        if (b == BK_T1A) { u->clip = l->piece[*p]; u->clip_full = 1; }
-        else if (b == BK_T1B) { if (u->clip_full) { l->piece[*p] = u->clip; fl_ui_publish(u); } }
-        else { fl_piece_init(&l->piece[*p]); fl_ui_publish(u); }
+        if (b == BK_T1A) { u->clip = l->piece[*p]; u->clip_full = 1; say(u, "PIECE %c COPIED", 'A' + *p); }
+        else if (b == BK_T1B) {
+            if (u->clip_full) { l->piece[*p] = u->clip; fl_ui_publish(u); say(u, "PASTED INTO PIECE %c", 'A' + *p); }
+            else say(u, "NOTHING COPIED YET");
+        } else { fl_piece_init(&l->piece[*p]); fl_ui_publish(u); say(u, "PIECE %c CLEARED", 'A' + *p); }
         return;
     }
     if (b == BK_T1A) *p = (*p + FL_PIECES - 1) % FL_PIECES;
     else if (b == BK_T1B) *p = (*p + 1) % FL_PIECES;
-    else if (*p < FL_PIECES - 1) { l->piece[*p + 1] = l->piece[*p]; (*p)++; fl_ui_publish(u); }
+    else if (*p < FL_PIECES - 1) { l->piece[*p + 1] = l->piece[*p]; (*p)++; fl_ui_publish(u); say(u, "PIECE %c COPIED TO %c", 'A' + *p - 1, 'A' + *p); }
+    else say(u, "H IS THE LAST PIECE");
 }
 
 /* SHIFT + a white key on a Pad: that degree in or out of the step's chord */
@@ -389,9 +402,9 @@ static void key_step(FlUi *u, int id)
         }
         if (b <= BK_T1C) piece_keys(u, b);
         else if (u->shift && b == BK_P2A) generate(u);
-        else if (u->shift && b == BK_P2B) { *lane = 7; if (stopped(u)) preview(u, -1, *lane); }   /* RIM */
-        else if (u->shift && b == BK_T2C) { P->lane[*lane] = 0; fl_ui_publish(u); }        /* the lane cleared */
-        else if (b >= BK_P1A && b <= BK_P2B) { *lane = b - BK_P1A; if (stopped(u)) preview(u, -1, *lane); }   /* (its sound, in this kit) */
+        else if (u->shift && b == BK_P2B) { *lane = 7; if (stopped(u)) preview(u, -1, *lane); say(u, "LANE RIM"); }   /* RIM */
+        else if (u->shift && b == BK_T2C) { P->lane[*lane] = 0; fl_ui_publish(u); say(u, "LANE %s CLEARED", LANE_NAME[*lane & 7]); }
+        else if (b >= BK_P1A && b <= BK_P2B) { *lane = b - BK_P1A; if (stopped(u)) preview(u, -1, *lane); say(u, "LANE %s", LANE_NAME[*lane & 7]); }
         return;
     }
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
@@ -412,8 +425,8 @@ static void key_step(FlUi *u, int id)
     case BK_T2B: cursor_move(u, 1); break;
     case BK_T2C: {
         FlStep *s = &P->step[u->cursor];
-        if (u->shift) memset(s->lk, FL_LOCK_NONE, sizeof s->lk);   /* its locks */
-        else { const int8_t deg = s->deg; step_clear(s); s->deg = deg; }
+        if (u->shift) { memset(s->lk, FL_LOCK_NONE, sizeof s->lk); say(u, "STEP %d: LOCKS CLEARED", u->cursor + 1); }   /* its locks */
+        else { const int8_t deg = s->deg; step_clear(s); s->deg = deg; say(u, "STEP %d: RESET", u->cursor + 1); }
         fl_ui_publish(u);
         break; }
     case BK_P2A: u->cursor ^= 2; break;   /* the sixteenth: 2 */
@@ -426,9 +439,10 @@ static void scene_recall(FlUi *u, int k)
 {
     const FlScene *sc = &u->proj.scene[k];
     int i;
-    if (!sc->used) return;
+    if (!sc->used) { say(u, "SCENE %d EMPTY: SHIFT+WHITE %d STORES", k + 1, k + 9); return; }
     for (i = 0; i < FL_LINES; i++) { u->proj.line[i].mute = (uint8_t)(sc->mute >> i & 1u); u->proj.hold[i] = sc->hold[i]; }
     u->scene = k;
+    say(u, "SCENE %d AT THE NEXT BAR", k + 1);
     fl_ui_publish(u);   /* (at the next bar) */
 }
 
@@ -439,6 +453,7 @@ static void scene_store(FlUi *u, int k)
     sc->used = 1; sc->mute = 0;
     for (i = 0; i < FL_LINES; i++) { sc->mute |= (uint8_t)((u->proj.line[i].mute ? 1u : 0u) << i); sc->hold[i] = u->proj.hold[i]; }
     u->scene = k;
+    say(u, "SCENE %d STORED (MUTES+HOLDS)", k + 1);
 }
 
 static void key_arrange(FlUi *u, int id)
@@ -450,6 +465,7 @@ static void key_arrange(FlUi *u, int id)
         if (u->arr >= l->nchain && l->nchain < FL_CHAIN) l->nchain++;
         if (u->arr < l->nchain) l->chain[u->arr] = (uint8_t)id;
         u->piece[u->line] = id;
+        say(u, "CHAIN ENTRY %d: %c", u->arr + 1, 'A' + id);
         if (u->arr < FL_CHAIN - 1) u->arr++;
         fl_ui_publish(u);
         return;
@@ -479,17 +495,19 @@ static void key_arrange(FlUi *u, int id)
             for (i = u->arr; i < l->nchain - 1; i++) l->chain[i] = l->chain[i + 1];
             l->nchain--;
             fl_ui_publish(u);
-        }
+            say(u, "CHAIN: ENTRY %d REMOVED", u->arr + 1);
+        } else say(u, l->nchain <= 1 ? "A CHAIN KEEPS ONE ENTRY" : "NO ENTRY HERE");
         break;
     case BK_P1A:   /* the entry at the cursor repeated after it */
         if (u->arr < l->nchain && l->nchain < FL_CHAIN) {
             for (i = l->nchain; i > u->arr; i--) l->chain[i] = l->chain[i - 1];
             l->nchain++; u->arr++;
             fl_ui_publish(u);
+            say(u, "CHAIN: %c REPEATED", 'A' + l->chain[u->arr]);
         }
         break;
-    case BK_P1B: l->chain[0] = (uint8_t)u->piece[u->line]; l->nchain = 1; u->arr = 1; fl_ui_publish(u); break;
-    case BK_T2A: l->mute = !l->mute; fl_ui_publish(u); break;
+    case BK_P1B: l->chain[0] = (uint8_t)u->piece[u->line]; l->nchain = 1; u->arr = 1; fl_ui_publish(u); say(u, "CHAIN: JUST %c", 'A' + u->piece[u->line]); break;
+    case BK_T2A: l->mute = !l->mute; fl_ui_publish(u); say(u, "LINE %d %s", u->line + 1, l->mute ? "MUTED" : "HEARD"); break;
     case BK_T2B: case BK_T2C: {
         l->inst = (uint8_t)wrapn(l->inst + (id - 16 == BK_T2B ? -1 : 1), FL_INSTR);
         kinds_follow(u); sound_toast(u); fl_ui_publish(u);
@@ -498,8 +516,9 @@ static void key_arrange(FlUi *u, int id)
         uint8_t *h = &u->proj.hold[u->line];
         *h = *h == FL_HOLD_NONE ? (uint8_t)u->piece[u->line] : FL_HOLD_NONE;
         fl_ui_publish(u);
+        if (*h != FL_HOLD_NONE) say(u, "LINE %d HOLDS %c", u->line + 1, 'A' + *h); else say(u, "LINE %d: ITS CHAIN", u->line + 1);
         break; }
-    case BK_P2B: memset(u->proj.hold, FL_HOLD_NONE, sizeof u->proj.hold); fl_ui_publish(u); break;   /* every line its chain */
+    case BK_P2B: memset(u->proj.hold, FL_HOLD_NONE, sizeof u->proj.hold); fl_ui_publish(u); say(u, "EVERY LINE: ITS CHAIN"); break;
     default: break;
     }
 }
@@ -530,14 +549,15 @@ static void key_song(FlUi *u, int id)
             p->song[p->nsong].bars = p->nsong ? p->song[p->nsong - 1].bars : 4;
             p->nsong++;
         }
-        if (*c < p->nsong) p->song[*c].scene = (uint8_t)id;
+        if (*c < p->nsong) { p->song[*c].scene = (uint8_t)id; say(u, "ENTRY %d: SCENE %d", *c + 1, id + 1); }
         if (*c < FL_SONG - 1) (*c)++;
         if (p->song_on) fl_ui_publish(u);
         return;
     }
     if (id < 16) {   /* the bars of the entry at the cursor (at the end: the last one, just put there) */
         const int at = *c < p->nsong ? *c : p->nsong - 1;
-        if (at >= 0) { p->song[at].bars = SONG_BARS[id - 8]; if (p->song_on) fl_ui_publish(u); }
+        if (at >= 0) { p->song[at].bars = SONG_BARS[id - 8]; if (p->song_on) fl_ui_publish(u); say(u, "ENTRY %d: %d BARS", at + 1, p->song[at].bars); }
+        else say(u, "NO ENTRY YET: WHITE 1-8 ADDS ONE");
         return;
     }
     switch (id - 16) {
@@ -550,6 +570,7 @@ static void key_song(FlUi *u, int id)
             for (i = *c; i < p->nsong - 1; i++) p->song[i] = p->song[i + 1];
             p->nsong--;
             if (p->song_on) fl_ui_publish(u);
+            say(u, "ENTRY %d REMOVED", *c + 1);
         }
         break;
     case BK_P1A:   /* the entry at the cursor again, after it */
@@ -557,9 +578,10 @@ static void key_song(FlUi *u, int id)
             for (i = p->nsong; i > *c; i--) p->song[i] = p->song[i - 1];
             p->nsong++; (*c)++;
             if (p->song_on) fl_ui_publish(u);
+            say(u, "ENTRY %d REPEATED", *c);
         }
         break;
-    case BK_P1B: p->nsong = 0; *c = 0; if (p->song_on) fl_ui_publish(u); break;   /* the song cleared */
+    case BK_P1B: p->nsong = 0; *c = 0; if (p->song_on) fl_ui_publish(u); say(u, "SONG CLEARED"); break;
     case BK_T2A:   /* the song on (from its top: now, or at the next bar while playing) or off */
         p->song_on = !p->song_on;
         if (p->song_on) song_go(u, 0);
@@ -725,10 +747,10 @@ static void key_keys(FlUi *u, int id, int down)
     if (!down) return;
     switch (id - 16) {
     case BK_T1A: case BK_T1B: if (!u->shift) piece_keys(u, id - 16); break;
-    case BK_T1C: u->rec = !u->rec; break;
-    case BK_P1A: u->keys_oct = clampi(u->keys_oct - 7, -21, 21); break;
-    case BK_P1B: u->keys_oct = clampi(u->keys_oct + 7, -21, 21); break;
-    case BK_T2C: if (u->shift) { fl_piece_init(pc(u)); fl_ui_publish(u); } break;
+    case BK_T1C: u->rec = !u->rec; say(u, u->rec ? "REC ON: KEYS WRITE WHILE PLAYING" : "REC OFF"); break;
+    case BK_P1A: u->keys_oct = clampi(u->keys_oct - 7, -21, 21); say(u, "KEYS FROM DEGREE %d", u->keys_oct); break;
+    case BK_P1B: u->keys_oct = clampi(u->keys_oct + 7, -21, 21); say(u, "KEYS FROM DEGREE %d", u->keys_oct); break;
+    case BK_T2C: if (u->shift) { fl_piece_init(pc(u)); fl_ui_publish(u); say(u, "PIECE %c CLEARED", 'A' + u->piece[u->line]); } break;
     default: break;
     }
 }
@@ -782,9 +804,9 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_KEY: {
         const int id = e->a, down = e->b != 0;
         if (id < 0 || id > 26) return 1;
-        if (u->home_held && down) { tap(u); u->tap_keys |= 1u << id; return 1; }   /* HOME + any key: tap tempo */
+        if (u->home_held && down) { tap(u); u->tap_keys |= 1u << id; u->help_off = 1; return 1; }   /* HOME + any key: tap tempo */
         if (!down && (u->tap_keys >> id & 1u)) { u->tap_keys &= ~(1u << id); return 1; }
-        if (id == 16 + BK_SHIFT) { u->shift = down; return 1; }
+        if (id == 16 + BK_SHIFT) { u->shift = down; if (down) { u->shift_ms = u->now_ms; u->help_off = 0; } return 1; }
         if (down) { u->held |= 1u << id; u->keys_down++; }
         else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; }
         switch (u->view) {
@@ -799,6 +821,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
     }
     case K_ACT_KNOB_TURN: case K_ACT_PARAM_DELTA: {
         const int d = clampi(e->b, -8, 8);   /* (detents, or a delta) */
+        u->help_off = 1;   /* (a knob turned with SHIFT or HOME held: its cards, not the key map) */
         FlXf *x = focused_xf(u);
         FlLine *l = ln(u);
         if (!d) return 1;
@@ -848,7 +871,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_OCTAVE_DELTA:
         if (ln(u)->kind == FK_PAD) { fl_src_param_delta(ln(u), pc(u), 1, e->a); fl_ui_publish(u); }
         return 1;
-    case K_ACT_HOME_DOWN: u->home_held = 1; return 1;
+    case K_ACT_HOME_DOWN: u->home_held = 1; u->home_ms = u->now_ms; u->help_off = 0; return 1;
     case K_ACT_HOME_UP: u->home_held = 0; return 1;
     case K_ACT_PAGE_GROUP_DOWN:
         if (e->a == K_GROUP_PATTERN) {   /* SEQ: STEP, ARRANGE, SONG in turn; SHIFT + SEQ: PERFORM */
@@ -878,6 +901,49 @@ int fl_ui_action(FlUi *u, const KAction *e)
     }
 }
 
+/* ---- the key map: SHIFT held alone a moment (HOME: the buttons) ---- */
+
+#define HELP_MS 450u
+typedef struct { const char *k[10], *s[10], *foot[4]; } Help;   /* the black keys left to right (not SHIFT), with SHIFT, then the rest */
+static const Help HELP_PAD = {
+    {"PIECE <", "PIECE >", "COPY>NEXT", "BIT 8", "BIT 4", "STEP <", "STEP >", "RESET", "BIT 2", "BIT 1"},
+    {"COPY", "PASTE", "CLEAR", "", "", "", "", "UNLOCK", "MAKE UP", ""},
+    {"BITS: STEP IN BINARY. WHITE: ITS NOTE", "TAP ITS NOTE: REST. SHIFT+WHITE: CHORD", "HOLD A KEY: KNOBS EDIT IT", "HOLD A KEY + SELECT: VELOCITY/NUDGE"}};
+static const Help HELP_BEAT = {
+    {"PIECE <", "PIECE >", "COPY>NEXT", "BD", "SD", "CH", "OH", "CP", "LT", "HT"},
+    {"COPY", "PASTE", "CLEAR", "", "", "", "", "CLR LANE", "MAKE UP", "RIM"},
+    {"PAIRS + TRIO 2: LANE. WHITE: ITS STEPS", "HOLD A STEP: KNOBS LOCK IT", "HOLD A STEP + SELECT: VELOCITY/NUDGE", ""}};
+static const Help HELP_ARRANGE = {
+    {"ENTRY <", "ENTRY >", "DELETE", "REPEAT", "JUST THIS", "MUTE", "INSTR <", "INSTR >", "HOLD", "ALL CHAIN"},
+    {"", "", "", "", "", "", "", "", "", ""},
+    {"WHITE 1-8: PIECE INTO THE CHAIN", "WHITE 9-16: PICK THE LINE", "HOLD A LINE + ANOTHER: COPY IT THERE", "SHIFT+WHITE: SCENE 1-8. 9-16: STORE"}};
+static const Help HELP_SONG = {
+    {"ENTRY <", "ENTRY >", "DELETE", "REPEAT", "CLEAR", "SONG ON", "GO HERE", "", "", ""},
+    {"", "", "", "", "", "", "", "", "", ""},
+    {"WHITE 1-8: SCENE INTO THE SONG", "WHITE 9-16: BARS 1 2 3 4 6 8 12 16", "K1: ANY BARS 1-64", "SHIFT+WHITE: SCENE 1-8. 9-16: STORE"}};
+static const Help HELP_PERFORM = {
+    {"FAST", "HALF", "REV", "PLY 2", "PLY 4", "THIN", "ECHO", "NUDGE", "ITER", "SWING"},
+    {"LATCH", "LATCH", "LATCH", "LATCH", "LATCH", "LATCH", "LATCH", "LATCH", "LATCH", "LATCH"},
+    {"HELD: ON. WHITE 1-8: LINES IT ACTS ON", "WHITE 9-16: MUTE LINES 1-8", "HOLD A KEY + WHITE N: 1ST OF EVERY N", ""}};
+static const Help HELP_KEYS = {
+    {"PIECE <", "PIECE >", "REC", "LOWER", "HIGHER", "", "", "", "", ""},
+    {"", "", "", "", "", "", "", "CLEAR", "", ""},
+    {"WHITE: PLAY THE LINE'S SOUND", "REC + PLAYING: KEYS WRITE INTO", "THE PIECE PLAYING AT THE NEAREST STEP", ""}};
+
+static const Help *help_for(const FlUi *u)
+{
+    switch (u->view) {
+    case FL_VIEW_ARRANGE: return &HELP_ARRANGE;
+    case FL_VIEW_SONG: return &HELP_SONG;
+    case FL_VIEW_PERFORM: return &HELP_PERFORM;
+    case FL_VIEW_KEYS: return &HELP_KEYS;
+    default: return ln((FlUi *)u)->kind == FK_BEAT ? &HELP_BEAT : &HELP_PAD;
+    }
+}
+
+static int help_shown(const FlUi *u) { return u->shift && !u->help_off && u->now_ms - u->shift_ms >= HELP_MS; }
+static int buttons_shown(const FlUi *u) { return u->home_held && !u->help_off && u->now_ms - u->home_ms >= HELP_MS; }
+
 /* ---- the keys' lights ---- */
 
 int fl_ui_key_level(FlUi *u, int id)
@@ -888,6 +954,7 @@ int fl_ui_key_level(FlUi *u, int id)
     const int b = id - 16;
     if (!u->active) return -1;
     if (b == BK_SHIFT) return u->shift ? FULL : 0;
+    if (id >= 16 && help_shown(u)) { const Help *h = help_for(u); return h->k[b][0] || h->s[b][0] ? FULL / 2 : 0; }   /* (the keys that do something) */
     switch (u->view) {
     case FL_VIEW_ARRANGE:
         if (u->shift && id < 16) {   /* the scenes: stored a quarter, the last one full */
@@ -992,7 +1059,8 @@ static void draw_header(FlUi *u, double pos)
     const KTheme *t = &u->th;
     char b[32];
     g_fill(c, 0, 0, W, HEAD_H, t->surf);
-    g_text(c, 6, 2, GF_S, VIEW[clampi(u->view, 0, 4)], u->view == FL_VIEW_PERFORM ? t->accent : t->theme);
+    g_text(c, 6, 2, GF_S, u->view == FL_VIEW_STEP ? (ln(u)->kind == FK_BEAT ? "BEAT" : "PAD") : VIEW[clampi(u->view, 0, 4)],
+           u->view == FL_VIEW_PERFORM ? t->accent : t->theme);   /* (STEP: the line's kind, which the keys follow) */
     if (pos >= 0) {
         const int beat = (int)fl_floor((pos - fl_floor(pos)) * 4.0);
         int i;
@@ -1211,6 +1279,10 @@ static void draw_song(FlUi *u, double pos)
         } else g_pix5(c, x + 10, y + 9, "+", t->dim, 1);
         if (cur) g_fill(c, x + 2, y + 27, 22, 2, t->text);
     }
+    if (!p->nsong) {   /* (where to start) */
+        g_pix5(c, 40, CHAIN_Y + 14, "WHITE 1-8: A SCENE INTO THE SONG", t->mid, 1);
+        g_pix5(c, 40, CHAIN_Y + 24, "HOLD SHIFT: WHAT THE KEYS DO", t->mid, 1);
+    }
 }
 
 static void draw_perform(FlUi *u)
@@ -1228,6 +1300,50 @@ static void draw_perform(FlUi *u)
         else snprintf(nm, sizeof nm, "%s", fl_perf_name(k));
         g_pix5(c, x + (43 - g_pix5_w(nm, 1)) / 2, y + 7, nm, on ? t->ink : t->text, 1);
     }
+}
+
+static void draw_keymap(FlUi *u)
+{
+    static const uint8_t first[4] = {0, 3, 5, 8}, count[4] = {3, 2, 3, 2};
+    static const char *const view[5] = {"STEP", "ARRANGE", "PERFORM", "KEYS", "SONG"};
+    GCanvas *c = u->cv;
+    const KTheme *t = &u->th;
+    const Help *h = help_for(u);
+    const int y0 = CHAIN_Y - 3;
+    char b[48];
+    int g, j, k;
+    g_fill(c, 0, y0, W, H - y0, k_mix(t->bg, t->surf, 70));
+    snprintf(b, sizeof b, "%s%s KEYS.", view[clampi(u->view, 0, 4)], u->view == FL_VIEW_STEP ? (ln(u)->kind == FK_BEAT ? " BEAT" : " PAD") : "");
+    g_pix5(c, 4, y0 + 3, b, t->text, 1);
+    g_pix5(c, 4 + g_pix5_w(b, 1) + 6, y0 + 3, "WITH SHIFT", t->accent, 1);
+    for (g = 0; g < 4; g++) {
+        const int y = y0 + 15 + g * 21;
+        for (k = 0; k < 11; k++) {   /* the black keys as they sit, this group lit */
+            const int gk = k < 3 ? 0 : k < 5 ? 1 : k < 8 ? 2 : k < 10 ? 3 : 4, x = 4 + k * 5 + gk * 3;
+            g_fill(c, x, y + 1, 4, 7, gk == g ? t->theme : k_mix(t->bg, t->surf, 30));
+        }
+        for (j = 0; j < count[g]; j++) {
+            const int x = 66 + j * 58, i = first[g] + j;
+            g_pix5(c, x, y, h->k[i], t->text, 1);
+            if (h->s[i][0]) g_pix5(c, x, y + 9, h->s[i], t->accent, 1);
+        }
+    }
+    for (j = 0; j < 4; j++) if (h->foot[j]) g_pix5(c, 4, y0 + 15 + 4 * 21 + 3 + j * 10, h->foot[j], t->mid, 1);
+}
+
+static void draw_buttons(FlUi *u)
+{
+    static const char *const lines[] = {
+        "SEQ: STEP > ARRANGE > SONG", "SHIFT+SEQ: PERFORM.   REC: KEYS", "PLAY: START/STOP",
+        "SELECT: ALONG THE LINE. ALGO: ITS KIND", "K1-K4: THE FOCUSED NODE'S VALUES", "PRESETS: THE SOUND.  OCT-/+: OCTAVE",
+        "HOME+K1: TEMPO.  HOME+ANY KEY: TAP", "SHIFT HELD: THE BLACK KEYS HERE", "SOUND ENV LFO FX EDIT: FUNE'S PAGES"};
+    GCanvas *c = u->cv;
+    const KTheme *t = &u->th;
+    const int y0 = CHAIN_Y - 3;
+    int j;
+    g_fill(c, 0, y0, W, H - y0, k_mix(t->bg, t->surf, 70));
+    g_pix5(c, 4, y0 + 3, "THE BUTTONS", t->text, 1);
+    for (j = 0; j < (int)(sizeof lines / sizeof *lines); j++) g_pix5(c, 4, y0 + 16 + j * 11, lines[j], t->mid, 1);
 }
 
 static void draw_code(FlUi *u)
@@ -1343,6 +1459,8 @@ int fl_ui_draw(FlUi *u, uint32_t now_ms)
     }
     draw_code(u);
     draw_cards(u);
+    if (help_shown(u)) draw_keymap(u);
+    else if (buttons_shown(u)) draw_buttons(u);
     if (u->toast_ms && now_ms - u->toast_ms < TOAST_MS) {   /* over the nodes, in the instrument's colour */
         const uint32_t hue = track_hue(ln(u)->inst);
         g_rrect(u->cv, 4, NODES_Y - 2, W - 8, NODE_H + 4, 3, hue);

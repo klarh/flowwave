@@ -136,6 +136,11 @@ the code (no `[...]*4` shortening), so each event can be traced to its step. Vel
 
 ## Controls (Flow)
 
+New to it? [GUIDE.md](GUIDE.md) walks through a first session. On the FM-1 itself: hold **SHIFT** half a second for
+what the black keys do in the view you're in (orange: with SHIFT), hold **HOME** for the buttons and knobs, and every key
+briefly says what it did. The header's left word is what the keys are doing now: BEAT or PAD (STEP, on that kind of
+line), ARRANGE, SONG, PERFORM, KEYS.
+
 The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C# D#), trio 2, pair 2, and one.
 **The one is SHIFT** in every view (hold it).
 
@@ -205,13 +210,9 @@ the keys down or up an octave of the scale. The third key of trio 1 arms recordi
 playing: each key is written into the piece playing at the nearest step, keys struck together become a chord, and a key
 held longer gives the step its length. Trio 1's first two keys pick the piece; SHIFT + the third key of trio 2 clears it.
 
-## Status (2026-12-19)
+## Status (2026-12-20)
 
-- Pattern engine: 65/65 corpus patterns give the same events as Strudel 1.3.0's own `queryArc`, including `?` (Strudel's
-  legacy RNG and per-`?` seeds) and Euclid rotation.
-- In the simulator: four chains, PAD and BEAT sources, nine transforms (fast, slow, rev, palindrome, ply, degradeBy,
-  euclid, late, firstOf), per-step note/ratchet/length/chance/alternation, live edits that land on the next cycle,
-  the code view, and round trips to Fune's sound pages.
-- Not yet: the FM-1 hardware build (needs the JieLi toolchain and AC79 SDK), key LEDs, saving projects, stack and cat
-  merges, chord and arp nodes, signals, tap entry, perform-mode transform keys, and flowwave's own identity (name, package
-  ID, data folder: still Fune's `kreisel`).
+- The FM-1 package builds (`platforms/fm1hw/build.sh`).
+- Strudel parity: the corpus, the drums and 2000 random lines (chains, songs, every transform) match Strudel 1.3.0.
+- Not yet: saving projects, MIDI clock sync, flowwave's own identity (name, package ID, data folder: still Fune's
+  `kreisel`).

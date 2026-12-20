@@ -1,0 +1,136 @@
+# flowwave: a first session
+
+This walks from an empty project to a short song. The [README](README.md) has the full key tables; this is the order
+to learn them in.
+
+**Nothing is saved yet.** Turning the FM-1 off loses the project.
+
+## The keys, and asking the FM-1 for help
+
+The 11 black keys sit in groups. This guide calls them by group, left to right:
+
+```
+ trio 1      pair 1    trio 2      pair 2    one
+ [F#][G#][A#] [C#][D#] [F#][G#][A#] [C#][D#] [F#]
+                                             SHIFT
+```
+
+The 16 white keys are numbered 1–16 from the left.
+
+Three things tell you what the keys do, wherever you are:
+
+- **Hold SHIFT** for half a second: the screen shows what each black key does in this view (white), and with SHIFT
+  (orange), plus a few lines on the white keys and the gestures. Let go and it's gone. A quick SHIFT + key never shows it.
+- **Hold HOME** for half a second: the same for the buttons and knobs.
+- **Every key says what it did** for a moment over the line row: `LANE SD`, `PIECE A COPIED`, `LINE 2 MUTED`.
+
+The top left of the screen names what the keys are doing now: `BEAT` or `PAD` (the STEP view, on that kind of line),
+`ARRANGE`, `SONG`, `PERFORM` or `KEYS`.
+
+## 1. A beat
+
+The project starts with 8 empty lines. Line 1 is a BEAT on the drum kit (instrument 1), and it's selected.
+
+1. Press **PLAY**.
+2. The first key of **pair 1** picks the kick lane (`LANE BD`). Press white keys **1, 5, 9, 13**: four on the floor.
+   Each lit white key is a step that plays; the step being played flashes.
+3. The second key of **pair 1** picks the snare (`LANE SD`). Press **5** and **13**.
+4. The first key of **trio 2** picks the closed hat (`LANE CH`). Press every other key, or press **SHIFT + pair 2's
+   first key** to have one made up for you. Press it again for another.
+
+The lanes are BD SD | CH OH CP | LT HT, and SHIFT + the last key of pair 2 gives RIM.
+
+To shape one hit: **hold its white key and turn K1–K4**. This locks the kit's TUNE, DCAY, CRSH and HUMN for that step
+only. While still holding it, turn **SELECT** to get the second page: K1 sets the VELOCITY (ACC louder, SOFT quieter)
+and K2 the NUDGE (a little early or late).
+
+## 2. A bassline
+
+1. Turn **SELECT** until line `2 PAD` lights up. SELECT moves along a line's nodes and then on to the next line.
+2. The cards along the bottom show the line's STEPS, OCT, SCALE and KEY. Turn **K2** down to octave 2.
+3. A Pad piece is 16 steps, and the white keys are notes (scale degrees 0–15), not steps. So first pick a step, then
+   give it a note:
+   - **trio 2**'s first two keys move the step left and right. The header reads `STEP 1.1` (beat 1, sixteenth 1).
+   - Or jump there in binary: **pair 1** flips the beat (8, 4) and **pair 2** the sixteenth (2, 1).
+   - Press a white key: that step now plays that note, and you hear it.
+4. Put notes on steps 1, 5, 9 and 13 (`STEP 1.1`, `2.1`, `3.1`, `4.1`).
+
+To remove a note, tap its own (lit) white key again: the step becomes a rest. To change a step's details,
+**hold its lit note key** and turn the knobs, and it stays a note:
+
+- K1 COND: play only on some of the piece's turns (`2:4` = the second of every four)
+- K2 RATCHET: repeat it 2–4 times within the step
+- K3 LENGTH: hold it over the following steps
+- K4 CHANCE: play only sometimes
+
+Hold SHIFT too and the knobs set the step's locks (the synth's four macros, e.g. CUT RES). **SHIFT + another white
+key** adds or removes that note as a chord tone on the step.
+
+## 3. Sounds
+
+**PRESETS** steps through the instrument's sounds, and the line's card shows the preset's name. SOUND, ENV, LFO and FX
+open Fune's own pages for the line's instrument. **HOME** comes back to the sequencer.
+
+Lines share the 4 instruments, so line 5 also plays the drum kit and line 6 the same synth as line 2. Two lines on one
+synth also share its sound. To move a line to another instrument, put the focus on its source and turn **ALGORITHM**.
+
+## 4. Transforms
+
+Turn **SELECT** past the source to the `+` after it, then turn **ALGORITHM** to add a transform: FAST, REV, PLY, EUCLID,
+SWING, ARP, MOTION and more. K1–K4 set its values. The code view shows the Strudel code the line now plays.
+Turning ALGORITHM back to `-` removes the transform.
+
+Two transforms aren't about rearranging notes:
+
+- **ARP** plays a chord's notes one at a time.
+- **MOTION** slowly moves one of the instrument's knobs, e.g. a filter sweep over 4 bars.
+
+## 5. More pieces, and a chain
+
+A line has 8 pieces, A–H. **Trio 1**: the first two keys pick the piece, and the third copies this piece into the next
+one and goes there. Change the copy a little, so A is the groove and B is a variation.
+
+Press **SEQ** to get **ARRANGE**. Here each line plays a chain, one piece per bar:
+
+1. White **9–16** pick the line.
+2. White **1–8** write pieces A–H at the cursor, which then moves on. For example `A A A B`.
+3. **Trio 1** moves the cursor and deletes an entry. **Pair 1** repeats an entry, or resets the chain to just the
+   piece in hand.
+
+Also in ARRANGE:
+
+- **Trio 2**'s first key mutes the line.
+- **Pair 2**'s first key makes the line **hold** its current piece (loop it) instead of its chain, and the second puts
+  every line back on its chain.
+- Hold a line's white key and press another line's: the line is copied there.
+
+## 6. Scenes
+
+A scene remembers which lines are muted and which are holding a piece. Set up a mix in ARRANGE, then press
+**SHIFT + white 9–16** to store it as scene 1–8, and **SHIFT + white 1–8** to bring one back at the next bar.
+For example:
+
+- scene 1: drums only
+- scene 2: drums and bass
+- scene 3: everything
+
+## 7. A song
+
+Press **SEQ** again to get **SONG**. A song is a list of scenes, each played for some bars:
+
+1. Press white **1**, then **9–16** to set how long it plays (1 2 3 4 6 8 12 16 bars, or any length with K1).
+2. Press white **2**, **3** and so on to add more scenes. A new entry starts as long as the one before.
+3. The first key of **trio 2** turns the song on. It starts from the top at the next bar.
+
+The header shows where the song is, e.g. `S2 3/8` (entry 2, its 3rd bar of 8), and the playing entry is lit.
+**Trio 1** moves the cursor, and the second key of **trio 2** jumps the song to the entry under the cursor at the next
+bar. Turning the song off goes back to the chains and your own holds.
+
+## 8. Playing live
+
+- **SHIFT + SEQ** opens **PERFORM**. Each of the first ten black keys applies an effect to the music while held:
+  FAST HALF REV | PLY2 PLY4 | THIN ECHO NUDGE | ITER SWING. SHIFT + the key keeps it on.
+- In PERFORM, white **1–8** pick which lines the effects act on, and white **9–16** mute lines.
+- **REC** opens **KEYS**, where the white keys play the line's sound. Arm recording with trio 1's third key, and while
+  playing, what you play is written into the piece.
+- **Tempo:** hold **HOME** and turn K1, or hold HOME and tap any key in time.
