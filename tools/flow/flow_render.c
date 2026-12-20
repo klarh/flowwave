@@ -25,9 +25,9 @@ static FlProject proj;
 static uint64_t now_frame;
 
 typedef struct { uint64_t on_frame; int n; } Held;
-static Held held[FL_TRACKS][128];
-static int bad, ons[FL_TRACKS], offs[FL_TRACKS], max_poly[FL_TRACKS], poly[FL_TRACKS];
-static uint64_t last_on[FL_TRACKS][128];
+static Held held[FL_INSTR][128];
+static int bad, ons[FL_INSTR], offs[FL_INSTR], max_poly[FL_INSTR], poly[FL_INSTR];
+static uint64_t last_on[FL_INSTR][128];
 static int fast_retrig, stuck, stray_off;
 static int32_t stopped_peak;
 
@@ -81,8 +81,8 @@ int main(int argc, char **argv)
         else out = argv[i];
     k_init(&app);
     fl_project_init(&proj);
-    for (t = 0; t < FL_TRACKS; t++)   /* (as fl_ui's out_follow: a BEAT on a drum engine, a PAD on a synth) */
-        if (proj.track[t].chain[0].kind == FK_BEAT) k_track_engine(&app, t, drum_engine());
+    for (t = 0; t < FL_INSTR; t++)   /* (as fl_ui: instrument 1 the drum kit, the others synths) */
+        if (t == 0) k_track_engine(&app, t, drum_engine());
         else if (k_engine_at(app.sound[t])->drum) k_track_engine(&app, t, 0);
     k_audio_init(&audio, RATE);
     k_audio_sync(&audio, &app);
@@ -97,8 +97,8 @@ int main(int argc, char **argv)
         if (ms >= next_loop) {   /* a main-loop pass: edits (track 4, a step every 400 ms from 3 s), the pump, the sync */
             const uint32_t step = ms >= 3000u ? (ms - 3000u) / 400u : 0u;
             if (ms >= 3000u && step < 16u && step + 1u > edits) {
-                proj.track[3].chain[0].u.step[step].on = 1;
-                proj.track[3].chain[0].u.step[step].deg = (int8_t)(step % 7);
+                proj.line[3].piece[0].step[step].on = 1;   /* (line 4, on instrument 4) */
+                proj.line[3].piece[0].step[step].deg = (int8_t)(step % 7);
                 fl_sched_publish(&sched, &proj, NULL);
                 edits = step + 1u;
             }
@@ -113,7 +113,7 @@ int main(int argc, char **argv)
         for (i = 0; i < (int)(HALF * 2); i++) { const int16_t s16 = (int16_t)(buf[i] >> 8); fwrite(&s16, 2, 1, f); }
         if (now_frame > (STOP_AT + 3u) * (uint64_t)RATE)   /* 3 s after the stop: the loudest sample */
             for (i = 0; i < (int)(HALF * 2); i++) { const int32_t a = buf[i] < 0 ? -buf[i] : buf[i]; if (a > stopped_peak) stopped_peak = a; }
-        for (t = 0; t < FL_TRACKS; t++)   /* stuck: a synth note held over a cycle (2 s at 120 BPM) */
+        for (t = 0; t < FL_INSTR; t++)   /* stuck: a synth note held over a cycle (2 s at 120 BPM) */
             for (k = 0; k < 128; k++)
                 if (held[t][k].n && now_frame - held[t][k].on_frame > 2u * RATE && !k_engine_at(app.sound[t])->drum) {
                     if (stuck++ < 10) printf("  stuck: track %d note %d since %.2f s\n", t + 1, k, held[t][k].on_frame / (double)RATE);
@@ -121,7 +121,7 @@ int main(int argc, char **argv)
                 }
     }
     fclose(f);
-    for (t = 0; t < FL_TRACKS; t++)
+    for (t = 0; t < FL_INSTR; t++)
         printf("track %d: %d ons, %d offs, most at once %d\n", t + 1, ons[t], offs[t], max_poly[t]);
     printf("retriggers < 20 ms: %d, stuck: %d, offs without ons: %d, dropped: %u, late: %u, longest pump gap %u ms -> %s\n",
            fast_retrig, stuck, stray_off, sched.dropped, sched.late, sched.gap_max_ms, out);

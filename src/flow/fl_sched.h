@@ -8,14 +8,18 @@
  *   Ahead: at least FL_AHEAD_MS, and twice the longest recent gap between pumps (a slow main loop: further ahead), at most
  *   FL_AHEAD_MAX_MS. A note found late by over FL_LATE_MS is skipped (counted), never sent in a bunch.
  *   No pattern query ever runs in the audio interrupt (on the FM-1 a query of four full tracks outran the 5.8 ms block).
- * Three programs: the live one, a pending one (waiting for the boundary) and a free one (the editor compiles into it). */
+ * Two programs, both the main loop's: the live one, and the other (the editor compiles into it; pending until the boundary). */
 #ifndef FL_SCHED_H
 #define FL_SCHED_H
 #include <stdint.h>
 #include "fl_graph.h"
 
+#ifndef FL_QUEUE
 #define FL_QUEUE 256        /* notes waiting for their frame (starts and ends) */
+#endif
+#ifndef FL_AHEAD_N
 #define FL_AHEAD_N 512      /* notes queried ahead */
+#endif
 #ifndef FL_AHEAD_MS
 #define FL_AHEAD_MS 250     /* how far ahead the main loop queries, at least */
 #endif
@@ -29,10 +33,10 @@
 typedef void (*FlNoteFn)(void *ctx, int track, int note, int vel, int on);
 
 typedef struct { uint64_t frame; uint32_t len; int16_t note; uint8_t track, vel, on, drum; } FlEv;   /* len: frames (a start) */
-typedef struct { double t, len; int32_t src; int16_t note; uint8_t track, vel, drum; } FlAhead;   /* t, len in cycles; src: its cycle */
+typedef struct { double t; float len; int32_t src; int16_t note; uint8_t track, vel, drum; } FlAhead;   /* t, len in cycles; src: its cycle; track: the instrument */
 
 typedef struct {
-    FlProgram prog[3];
+    FlProgram prog[2];
     int live, pending;                 /* indices (the main loop's); pending -1: none */
     /* the main loop's */
     int64_t q;                         /* the query cursor, in grid units: [q / FL_GRID ...) not yet queried */
@@ -55,7 +59,7 @@ typedef struct {
     uint16_t base_bpm;
     FlEv ev[FL_QUEUE];
     int nev;
-    uint8_t held[FL_TRACKS][128];      /* synth notes sounding (a count each: Fune plays one voice a pitch, its end sent at 0) */
+    uint8_t held[FL_INSTR][128];      /* synth notes sounding (a count each: Fune plays one voice a pitch, its end sent at 0) */
     uint64_t firing;                   /* the frame of the note being sent (for the note callback: MIDI out, tests) */
     volatile int32_t shown_q;          /* for the UI: the position in grid units (one 32-bit store: never torn), -1 stopped */
     volatile uint32_t dropped;         /* notes that did not fit (a queue or the arena) */

@@ -30,57 +30,72 @@ static const char *const KIND_NAME[FK_COUNT] = {"-", "PAD", "BEAT", "FAST", "SLO
 const char *fl_kind_name(int k) { return k >= 0 && k < FK_COUNT ? KIND_NAME[k] : "?"; }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+const char *fl_key_name(int k) { return KEYS[clampi(k, 0, 11)]; }
 
-void fl_node_init(FlNode *n, int kind)
+void fl_piece_init(FlPiece *pc)
 {
     int i;
-    memset(n, 0, sizeof *n);
-    n->kind = (uint8_t)kind;
+    memset(pc, 0, sizeof *pc);
+    pc->len = 16;
+    for (i = 0; i < FL_STEPS; i++) { pc->step[i].ratchet = 1; pc->step[i].len = 1; }
+}
+
+void fl_line_init(FlLine *l, int kind, int inst)
+{
+    int i;
+    memset(l, 0, sizeof *l);
+    l->kind = (uint8_t)kind;
+    l->inst = (uint8_t)inst;
+    l->oct = 3;
+    for (i = 0; i < FL_PIECES; i++) fl_piece_init(&l->piece[i]);
+    l->nchain = 1;
+}
+
+int fl_piece_empty(const FlLine *l, const FlPiece *pc)
+{
+    int i;
+    if (l->kind == FK_BEAT) { for (i = 0; i < FL_LANES; i++) if (pc->lane[i]) return 0; return 1; }
+    for (i = 0; i < FL_STEPS; i++) if (pc->step[i].on) return 0;
+    return 1;
+}
+
+void fl_xf_init(FlXf *x, int kind)
+{
+    memset(x, 0, sizeof *x);
+    x->kind = (uint8_t)kind;
     switch (kind) {
-    case FK_PAD:
-        n->p[0] = 16; n->p[1] = 3; n->p[2] = 0; n->p[3] = 0;
-        for (i = 0; i < FL_STEPS; i++) { n->u.step[i].ratchet = 1; n->u.step[i].len = 1; }
-        break;
-    case FK_BEAT: n->p[0] = 16; n->p[1] = 0; break;
-    case FK_FAST: case FK_SLOW: n->p[0] = 5; break;   /* 2 */
-    case FK_PLY: n->p[0] = 2; break;
-    case FK_DEGRADE: n->p[0] = 10; break;           /* 50 % */
-    case FK_EUCLID: n->p[0] = 3; n->p[1] = 8; n->p[2] = 0; break;
-    case FK_LATE: n->p[0] = 1; break;
-    case FK_EVERY: n->p[0] = 4; n->p[1] = EV_REV; break;
+    case FK_FAST: case FK_SLOW: x->p[0] = 5; break;   /* 2 */
+    case FK_PLY: x->p[0] = 2; break;
+    case FK_DEGRADE: x->p[0] = 10; break;           /* 50 % */
+    case FK_EUCLID: x->p[0] = 3; x->p[1] = 8; x->p[2] = 0; break;
+    case FK_LATE: x->p[0] = 1; break;
+    case FK_EVERY: x->p[0] = 4; x->p[1] = EV_REV; break;
     default: break;
     }
 }
 
 void fl_project_init(FlProject *p)
 {
-    int t;
+    static const uint8_t kind[FL_LINES] = {FK_BEAT, FK_PAD, FK_PAD, FK_PAD, FK_BEAT, FK_PAD, FK_PAD, FK_PAD};
+    int i;
     memset(p, 0, sizeof *p);
     p->bpm = 120;
-    for (t = 0; t < FL_TRACKS; t++) {
-        fl_node_init(&p->track[t].chain[0], t == 0 ? FK_BEAT : FK_PAD);
-        p->track[t].n = 1;
-    }
-    /* something to start from: a beat, and a bass line on track 2 */
-    p->track[0].chain[0].u.lane[0] = 0x1111;
-    p->track[0].chain[0].u.lane[1] = 0x1010;
-    p->track[0].chain[0].u.lane[2] = 0x5555;
+    for (i = 0; i < FL_LINES; i++) fl_line_init(&p->line[i], kind[i], i % FL_INSTR);
+    /* something to start from: a beat, and a bass line */
+    p->line[0].piece[0].lane[0] = 0x1111;
+    p->line[0].piece[0].lane[1] = 0x1010;
+    p->line[0].piece[0].lane[2] = 0x5555;
     {
-        static const int8_t deg[16] = {0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0};
-        FlNode *pad = &p->track[1].chain[0];
-        int i;
-        pad->p[1] = 2;
-        for (i = 0; i < 16; i += 4) { pad->u.step[i].on = 1; pad->u.step[i].deg = deg[i]; }
+        static const int8_t deg[4] = {0, 2, 4, 3};
+        FlLine *b = &p->line[1];
+        b->oct = 2;
+        for (i = 0; i < 4; i++) { b->piece[0].step[i * 4].on = 1; b->piece[0].step[i * 4].deg = deg[i]; }
     }
 }
 
-int fl_pad_len(const FlNode *n) { return fl_kind_is_source(n->kind) ? clampi(n->p[0], 1, FL_STEPS) : 0; }
-
-int fl_param_count(const FlNode *n)
+int fl_xf_param_count(const FlXf *x)
 {
-    switch (n->kind) {
-    case FK_PAD: return 4;
-    case FK_BEAT: return 2;
+    switch (x->kind) {
     case FK_FAST: case FK_SLOW: case FK_PLY: case FK_DEGRADE: case FK_LATE: return 1;
     case FK_EUCLID: return 3;
     case FK_EVERY: return 2;
@@ -88,13 +103,10 @@ int fl_param_count(const FlNode *n)
     }
 }
 
-const char *fl_param_name(const FlNode *n, int i)
+const char *fl_xf_param_name(const FlXf *x, int i)
 {
-    static const char *const pad[4] = {"STEPS", "OCT", "SCALE", "KEY"}, *const beat[2] = {"STEPS", "LANE"},
-                             *const euc[3] = {"PULSES", "STEPS", "ROT"}, *const every[2] = {"EVERY", "DO"};
-    switch (n->kind) {
-    case FK_PAD: return i < 4 ? pad[i] : "";
-    case FK_BEAT: return i < 2 ? beat[i] : "";
+    static const char *const euc[3] = {"PULSES", "STEPS", "ROT"}, *const every[2] = {"EVERY", "DO"};
+    switch (x->kind) {
     case FK_FAST: case FK_SLOW: return i == 0 ? "BY" : "";
     case FK_PLY: return i == 0 ? "TIMES" : "";
     case FK_DEGRADE: return i == 0 ? "DROP" : "";
@@ -105,16 +117,10 @@ const char *fl_param_name(const FlNode *n, int i)
     }
 }
 
-int fl_param_text(const FlNode *n, int i, char *b, int len)
+int fl_xf_param_text(const FlXf *x, int i, char *b, int len)
 {
-    static const char *const lanes[FL_LANES] = {"BD", "SD", "CH", "OH", "CP", "LT", "HT", "RIM"};
-    const int v = n->p[i];
-    switch (n->kind) {
-    case FK_PAD:
-        if (i == 2) return snprintf(b, (size_t)len, "%s", fl_scale_name(v));
-        if (i == 3) return snprintf(b, (size_t)len, "%s", KEYS[clampi(v, 0, 11)]);
-        return snprintf(b, (size_t)len, "%d", v);
-    case FK_BEAT: return i == 1 ? snprintf(b, (size_t)len, "%s", lanes[clampi(v, 0, FL_LANES - 1)]) : snprintf(b, (size_t)len, "%d", v);
+    const int v = x->p[i];
+    switch (x->kind) {
     case FK_FAST: case FK_SLOW: {
         const int k = clampi(v, 0, NFACT - 1);
         return FACT[k].d == 1 ? snprintf(b, (size_t)len, "%d", FACT[k].n) : snprintf(b, (size_t)len, "%d/%d", FACT[k].n, FACT[k].d);
@@ -126,14 +132,11 @@ int fl_param_text(const FlNode *n, int i, char *b, int len)
     }
 }
 
-void fl_param_delta(FlNode *n, int i, int d)
+void fl_xf_param_delta(FlXf *x, int i, int d)
 {
-    int v, lo = 0, hi = 0;
-    if (i < 0 || i >= fl_param_count(n)) return;
-    v = n->p[i] + d;
-    switch (n->kind) {
-    case FK_PAD: lo = i == 0 ? 1 : i == 1 ? 0 : 0; hi = i == 0 ? 16 : i == 1 ? 7 : i == 2 ? NSCALES - 1 : 11; break;
-    case FK_BEAT: lo = i == 0 ? 1 : 0; hi = i == 0 ? 16 : FL_LANES - 1; break;
+    int lo = 0, hi = 0;
+    if (i < 0 || i >= fl_xf_param_count(x)) return;
+    switch (x->kind) {
     case FK_FAST: case FK_SLOW: lo = 0; hi = NFACT - 1; break;
     case FK_PLY: lo = 2; hi = 8; break;
     case FK_DEGRADE: lo = 0; hi = 20; break;
@@ -142,10 +145,42 @@ void fl_param_delta(FlNode *n, int i, int d)
     case FK_EVERY: lo = i == 0 ? 2 : 0; hi = i == 0 ? 16 : EV_COUNT - 1; break;
     default: return;
     }
-    n->p[i] = (int8_t)clampi(v, lo, hi);
-    if (n->kind == FK_EUCLID) {   /* pulses and rotation within the steps */
-        n->p[0] = (int8_t)clampi(n->p[0], 0, n->p[1]);
-        n->p[2] = (int8_t)clampi(n->p[2], 0, n->p[1] - 1);
+    x->p[i] = (int8_t)clampi(x->p[i] + d, lo, hi);
+    if (x->kind == FK_EUCLID) {   /* pulses and rotation within the steps */
+        x->p[0] = (int8_t)clampi(x->p[0], 0, x->p[1]);
+        x->p[2] = (int8_t)clampi(x->p[2], 0, x->p[1] - 1);
+    }
+}
+
+int fl_src_param_count(const FlLine *l) { return l->kind == FK_BEAT ? 1 : 4; }
+
+const char *fl_src_param_name(const FlLine *l, int i)
+{
+    static const char *const pad[4] = {"STEPS", "OCT", "SCALE", "KEY"};
+    if (l->kind == FK_BEAT) return i == 0 ? "STEPS" : "";
+    return i >= 0 && i < 4 ? pad[i] : "";
+}
+
+int fl_src_param_text(const FlLine *l, const FlPiece *pc, int i, char *b, int len)
+{
+    switch (i) {
+    case 0: return snprintf(b, (size_t)len, "%d", pc->len);
+    case 1: return snprintf(b, (size_t)len, "%d", l->oct);
+    case 2: return snprintf(b, (size_t)len, "%s", fl_scale_name(l->scale));
+    case 3: return snprintf(b, (size_t)len, "%s", KEYS[clampi(l->key, 0, 11)]);
+    default: return snprintf(b, (size_t)len, "%s", "");
+    }
+}
+
+void fl_src_param_delta(FlLine *l, FlPiece *pc, int i, int d)
+{
+    if (i >= fl_src_param_count(l)) return;
+    switch (i) {
+    case 0: pc->len = (uint8_t)clampi(pc->len + d, 1, FL_STEPS); break;
+    case 1: l->oct = (int8_t)clampi(l->oct + d, 0, 7); break;
+    case 2: l->scale = (int8_t)clampi(l->scale + d, 0, NSCALES - 1); break;
+    case 3: l->key = (int8_t)clampi(l->key + d, 0, 11); break;
+    default: break;
     }
 }
 
@@ -190,19 +225,19 @@ static void seq_text(Out *o, char (*tok)[TOK], const uint8_t *w, int n)
     if (per < n) { if (per > 1) put(o, "]"); putf(o, "*%d", n / per, 0); }
 }
 
-int fl_source_mini(const FlNode *n, char *buf, int len, int *flags)
+int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags)
 {
     Out o = {buf, 0, len};
-    const int steps = fl_pad_len(n);
+    const int steps = clampi(pc->len, 1, FL_STEPS);
     char tok[FL_STEPS][TOK];
     uint8_t w[FL_STEPS];
     int i, nt = 0;
     if (len > 0) buf[0] = 0;
-    if (flags) *flags = n->kind == FK_BEAT ? FL_MINI_DRUMS : 0;
-    if (n->kind == FK_PAD) {
+    if (flags) *flags = l->kind == FK_BEAT ? FL_MINI_DRUMS : 0;
+    if (l->kind == FK_PAD) {
         static const char *const chance[4] = {"", "?0.25", "?0.5", "?0.75"};
         for (i = 0; i < steps;) {
-            const FlStep *s = &n->u.step[i];
+            const FlStep *s = &pc->step[i];
             const int wt = s->on ? clampi(s->len, 1, steps - i) : 1;
             Out t = {tok[nt], 0, TOK};
             tok[nt][0] = 0;
@@ -216,15 +251,15 @@ int fl_source_mini(const FlNode *n, char *buf, int len, int *flags)
             i += wt;
         }
         seq_text(&o, tok, w, nt);
-    } else if (n->kind == FK_BEAT) {
-        int l, any = 0;
+    } else {
+        int ln, any = 0;
         const uint16_t mask = (uint16_t)((1u << steps) - 1u);
-        for (l = 0; l < FL_LANES; l++) {
-            const uint16_t bits = n->u.lane[l] & mask;
+        for (ln = 0; ln < FL_LANES; ln++) {
+            const uint16_t bits = pc->lane[ln] & mask;
             if (!bits) continue;
             if (any) put(&o, ", ");
             any = 1;
-            for (i = 0; i < steps; i++) { snprintf(tok[i], TOK, "%s", (bits >> i) & 1u ? fl_mini_drum_name(l) : "~"); w[i] = 1; }
+            for (i = 0; i < steps; i++) { snprintf(tok[i], TOK, "%s", (bits >> i) & 1u ? fl_mini_drum_name(ln) : "~"); w[i] = 1; }
             seq_text(&o, tok, w, steps);
         }
         if (!any) put(&o, "~");
@@ -238,7 +273,7 @@ static void factor_text(Out *o, int k)
     if (FACT[k].d == 1) putf(o, "%d", FACT[k].n, 0); else putf(o, "%d/%d", FACT[k].n, FACT[k].d);
 }
 
-static void xf_code(Out *o, const FlNode *n)
+static void xf_code(Out *o, const FlXf *n)
 {
     switch (n->kind) {
     case FK_FAST: put(o, ".fast("); factor_text(o, n->p[0]); put(o, ")"); break;
@@ -263,24 +298,30 @@ static void xf_code(Out *o, const FlNode *n)
     }
 }
 
-int fl_track_code(const FlTrack *t, char *buf, int len)
+int fl_line_code(const FlLine *l, char *buf, int len, int style)
 {
     Out o = {buf, 0, len};
     char mini[512];
-    const FlNode *src = &t->chain[0];
+    const int test = style == FL_CODE_TEST, many = l->nchain > 1;
     int i;
     if (len > 0) buf[0] = 0;
-    if (!t->n || !fl_kind_is_source(src->kind)) { put(&o, "silence"); return o.n; }
-    fl_source_mini(src, mini, sizeof mini, NULL);
-    put(&o, src->kind == FK_BEAT ? "s(\"" : "n(\"");
-    put(&o, mini);
-    put(&o, "\")");
-    if (src->kind == FK_PAD) {
+    if (!test) put(&o, l->kind == FK_BEAT ? "s(" : "n(");
+    if (many) put(&o, "cat(");
+    for (i = 0; i < l->nchain; i++) {
+        if (i) put(&o, ", ");
+        fl_piece_mini(l, &l->piece[l->chain[i] % FL_PIECES], mini, sizeof mini, NULL);
+        put(&o, test ? "mini(\"" : "\"");
+        put(&o, mini);
+        put(&o, test ? "\")" : "\"");
+    }
+    if (many) put(&o, ")");
+    if (!test) put(&o, ")");
+    if (!test && l->kind == FK_PAD) {
         char sc[64];
-        snprintf(sc, sizeof sc, ".scale(\"%s%d:%s\")", KEYS[clampi(src->p[3], 0, 11)], src->p[1], SCALES[clampi(src->p[2], 0, NSCALES - 1)].code);
+        snprintf(sc, sizeof sc, ".scale(\"%s%d:%s\")", KEYS[clampi(l->key, 0, 11)], l->oct, SCALES[clampi(l->scale, 0, NSCALES - 1)].code);
         put(&o, sc);
     }
-    for (i = 1; i < t->n; i++) xf_code(&o, &t->chain[i]);
+    for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i]);
     return o.n;
 }
 
@@ -288,7 +329,7 @@ int fl_track_code(const FlTrack *t, char *buf, int len)
 
 static FRat fact(int k) { k = clampi(k, 0, NFACT - 1); return fr_make(FACT[k].n, FACT[k].d); }
 
-static int xf_build(FPool *p, const FlNode *n, int in)
+static int xf_build(FPool *p, const FlXf *n, int in)
 {
     switch (n->kind) {
     case FK_FAST: return fl_fast(p, in, fact(n->p[0]));
@@ -315,29 +356,41 @@ static int xf_build(FPool *p, const FlNode *n, int in)
 
 int fl_compile(const FlProject *pr, FlProgram *out)
 {
-    int t, bad = 0;
+    int ln, bad = 0;
     fl_pool_reset(&out->pool);
     out->gen++;
-    for (t = 0; t < FL_TRACKS; t++) {
-        const FlTrack *tr = &pr->track[t];
-        const FlNode *src = &tr->chain[0];
-        char mini[512];
-        const char *err;
-        int flags, root, i;
-        FlOut *o = &out->out[t];
+    for (ln = 0; ln < FL_LINES; ln++) {
+        const FlLine *l = &pr->line[ln];
+        int root = -1, i, pr_root[FL_PIECES], kids[FL_CHAIN], any = 0;
+        FlOut *o = &out->out[ln];
         o->root = -1;
-        o->drum = src->kind == FK_BEAT;
-        o->scale = (uint8_t)clampi(src->p[2], 0, NSCALES - 1);
-        o->key = (uint8_t)clampi(src->p[3], 0, 11);
-        o->octave = (uint8_t)clampi(src->p[1], 0, 7);
-        if (!tr->n || !fl_kind_is_source(src->kind)) continue;
-        if (fl_source_mini(src, mini, sizeof mini, &flags) >= (int)sizeof mini) { bad = 1; continue; }
-        root = fl_mini_ex(&out->pool, mini, flags, &err);
-        for (i = 1; root >= 0 && i < tr->n; i++) root = xf_build(&out->pool, &tr->chain[i], root);
-        if (root < 0) { bad = 1; continue; }
+        o->drum = l->kind == FK_BEAT;
+        o->inst = (uint8_t)clampi(l->inst, 0, FL_INSTR - 1);
+        o->scale = (uint8_t)clampi(l->scale, 0, NSCALES - 1);
+        o->key = (uint8_t)clampi(l->key, 0, 11);
+        o->octave = (uint8_t)clampi(l->oct, 0, 7);
+        if (l->mute || !l->nchain) continue;
+        for (i = 0; i < l->nchain; i++) if (!fl_piece_empty(l, &l->piece[l->chain[i] % FL_PIECES])) any = 1;
+        if (!any) continue;   /* (nothing to play: no nodes spent) */
+        for (i = 0; i < FL_PIECES; i++) pr_root[i] = -2;
+        for (i = 0; i < l->nchain && !bad; i++) {   /* each distinct piece parsed once (as Strudel: a string, its own seeds) */
+            const int k = l->chain[i] % FL_PIECES;
+            if (pr_root[k] == -2) {
+                char mini[512];
+                const char *err;
+                int flags;
+                if (fl_piece_mini(l, &l->piece[k], mini, sizeof mini, &flags) >= (int)sizeof mini) { bad = 1; break; }
+                pr_root[k] = fl_mini_ex(&out->pool, mini, flags, &err);
+            }
+            if ((kids[i] = pr_root[k]) < 0) bad = 1;
+        }
+        if (bad) { bad = 0; out->pool.full = 1; continue; }
+        root = l->nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, l->nchain);
+        for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root);
+        if (root < 0) continue;
         o->root = root;
     }
-    return bad || out->pool.full ? -1 : 0;
+    return out->pool.full ? -1 : 0;
 }
 
 int fl_out_note(const FlOut *o, FVal v)

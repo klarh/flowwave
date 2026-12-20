@@ -620,3 +620,8 @@ add_executable(flow_render tools/flow/flow_render.c)   # (flowwave dev: Flow thr
 target_link_libraries(flow_render PRIVATE flowwave_core kreisel_core m)
 target_include_directories(flow_render PRIVATE src src/flow)
 add_test(NAME flow_render_slow_loop COMMAND flow_render ${CMAKE_BINARY_DIR}/flow_render_test.wav --loop-ms 600)   # (no stuck notes, no bunches: a slow main loop)
+add_executable(flow_render_fm1 tools/flow/flow_render.c src/flow/fl_pat.c src/flow/fl_mini.c src/flow/fl_graph.c src/flow/fl_sched.c)   # (the FM-1's sizes: platforms/targets/fm1.toml)
+target_compile_definitions(flow_render_fm1 PRIVATE FL_MAX_NODES=512 FL_MAX_KIDS=640 FL_SCRATCH=160 FL_QUEUE=128 FL_AHEAD_N=384)
+target_link_libraries(flow_render_fm1 PRIVATE kreisel_core m)
+target_include_directories(flow_render_fm1 PRIVATE src src/flow)
+add_test(NAME flow_render_fm1_sizes COMMAND flow_render_fm1 ${CMAKE_BINARY_DIR}/flow_render_fm1.wav --loop-ms 600)

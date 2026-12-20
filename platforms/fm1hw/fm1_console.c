@@ -401,7 +401,7 @@ static void con_plug_n(const char *p, int on, int erase)   /* plugoff N, plugon 
 static void con_flow(void)
 {
     int t, k, held = 0;
-    for (t = 0; t < FL_TRACKS; t++) for (k = 0; k < 128; k++) held += fl_sched.held[t][k];
+    for (t = 0; t < FL_INSTR; t++) for (k = 0; k < 128; k++) held += fl_sched.held[t][k];
     con_puts("flow");
     con_kv("running", fl_sched.running);
     con_kv("ahead", fl_sched.nahead);

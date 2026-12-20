@@ -15,7 +15,7 @@ void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx)
     s->bpm = 120;
     s->live = 0;
     s->pending = -1;
-    for (t = 0; t < FL_TRACKS; t++) s->prog[0].out[t].root = -1;
+    for (t = 0; t < FL_LINES; t++) s->prog[0].out[t].root = s->prog[1].out[t].root = -1;
     s->shown_q = -1;
     s->note = note;
     s->ctx = ctx;
@@ -23,8 +23,8 @@ void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx)
 
 int fl_sched_publish(FlSched *s, const FlProject *p, void (*lock)(int on))
 {
-    int f, r;
-    for (f = 0; f < 3 && (f == s->live || f == s->pending); f++) {}   /* (live and pending are the main loop's alone) */
+    const int f = !s->live;   /* (the other one; a pending one not yet live is replaced) */
+    int r;
     r = fl_compile(p, &s->prog[f]);
     s->bpm = p->bpm;   /* (a 16-bit store: the audio reads it whole) */
     if (s->running) s->pending = f;   /* at the next cycle (fl_sched_pump) */
@@ -39,7 +39,7 @@ static void lk(void (*lock)(int), int on) { if (lock) lock(on); }
 static void release_all(FlSched *s)
 {
     int t, k;
-    for (t = 0; t < FL_TRACKS; t++)
+    for (t = 0; t < FL_INSTR; t++)
         for (k = 0; k < 128; k++)
             if (s->held[t][k]) { s->held[t][k] = 0; s->firing = s->frame; s->note(s->ctx, t, k, 0, 0); }
 }
@@ -53,7 +53,7 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
     const FSpan span = {fr_make(q0, FL_GRID), fr_make(q1, FL_GRID)};
     const int32_t cyc = (int32_t)(q0 / FL_GRID);
     int t, i, n = 0;
-    for (t = 0; t < FL_TRACKS; t++) {
+    for (t = 0; t < FL_LINES; t++) {
         const FlOut *o = &pg->out[t];
         FArena a = {s->scratch, 0, (int)(sizeof s->scratch / sizeof *s->scratch), 0};
         if (o->root < 0) continue;
@@ -68,8 +68,8 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
             if (n >= FL_SCRATCH) { s->dropped++; continue; }
             e = &s->stage[n++];
             e->t = fr_to_d(h->whole.b);
-            e->len = o->drum ? 0 : fr_to_d(fr_sub(h->whole.e, h->whole.b)) * GATE;
-            e->src = cyc; e->track = (uint8_t)t; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
+            e->len = o->drum ? 0.f : (float)(fr_to_d(fr_sub(h->whole.e, h->whole.b)) * GATE);
+            e->src = cyc; e->track = o->inst; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
             e->drum = o->drum;
         }
     }

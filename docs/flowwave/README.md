@@ -93,21 +93,59 @@ If the block is still over budget at one voice per track, it mutes the sound for
 (`audio_offs` > 0, a high `audio_max_us`), the cause is the engines' load, not Flow's timing. Use a lighter sound or
 fewer overlapping notes.
 
+## The model
+
+- **Instruments:** Fune's 4 tracks, each with an engine, its voices and its effects.
+- **Lines:** 8 of them, each playing one instrument. Several lines can share an instrument, for example a kick line and
+  a hat line on the drum kit, or a bass and a counter-line on one synth. A line's kind follows its instrument: a drum
+  kit plays a BEAT (drum lanes), a synth plays a PAD (scale degrees).
+- **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
+- **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle.
+- **Transforms:** up to 6 per line, applied to the whole chain.
+
+A line compiles to Strudel code. Each distinct piece is one mini-notation string, so a repeated piece plays the same each
+time, as in Strudel. Example: `n(cat("0 ~@3 2", "0 ~@3 2", "7 ~ 4")).scale("C2:major").fast(2)`.
+`tests/flow/run.sh` checks 300 random lines against Strudel 1.3.0, covering chains, chances, ratchets, alternation and
+transforms.
+
 ## Controls (Flow)
+
+The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C# D#), trio 2, pair 2, and one.
 
 | Control | Does |
 | --- | --- |
-| SELECT encoder | the focus: along a track's chain, then on to the next track (each chain ends in "+") |
-| ALGORITHM encoder | the focused node's kind. On "+" it adds a transform; on a transform, "-" removes it; on the source, PAD or BEAT |
-| K1..K4 | the focused node's values. On a PAD with any key held, the selected step's NOTE (ALT NOTE when it alternates), RATCHET, LENGTH, CHANCE |
-| PAD: black keys | left to right: step −1, +1, −4, to step 1, +4, alternation on/off, clear the step; then the selected step's number in binary, bits 8 4 2 1 (lit when set, press to flip) |
-| PAD: white keys | the selected step's note, as scale degrees 0..15 (lit: its note; half: its alternate). Press its lit note again for a rest |
-| BEAT: white keys | the 16 steps: tap to toggle. Lit: on; the playing step flips |
-| BEAT: black keys | the lane in hand (the first eight; lit at half) |
-| OCT- / OCT+ | the PAD's octave |
+| SELECT encoder | the focus along the line: its source, its transforms, "+". Then on to the next line |
+| ALGORITHM encoder | on the source: the instrument the line plays. On "+": adds a transform. On a transform: its kind ("-" removes it) |
+| K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, OCT, SCALE, KEY). On a PAD with any key held: the selected step's NOTE (ALT NOTE when it alternates), RATCHET, LENGTH, CHANCE |
+| SEQ | switches between STEP and ARRANGE |
+| OCT- / OCT+ | a PAD's octave |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
-| SOUND, ENV, LFO, FX, EDIT, GLO, ARP | Fune's page for the focused track. HOME or SEQ comes back to Flow |
+| SOUND, ENV, LFO, FX, EDIT, GLO, ARP | Fune's page for the line's instrument. HOME or SEQ comes back to Flow |
+
+**STEP, on a PAD line:**
+
+| Keys | Do |
+| --- | --- |
+| trio 1 | piece <, piece >, copy the piece into the next one |
+| pair 1 | the selected step's beat (1–4), in binary: lit when set, press to flip |
+| trio 2 | step <, step >, clear the step |
+| pair 2 | the step's sixteenth within its beat, in binary |
+| one | alternation on/off (lit at half while on) |
+| white | the selected step's note, as scale degrees 0–15. Lit: its note; half: its alternate. Its note again makes a rest |
+
+**STEP, on a BEAT line:** trio 1 works as on a PAD. The other eight black keys pick the lane (BD SD CH OH CP LT HT RIM),
+and the selected one is lit at half. The white keys are the 16 steps: lit when on, and the playing step flips.
+
+**ARRANGE:**
+
+| Keys | Do |
+| --- | --- |
+| white 1–8 | pieces A–H: written at the chain's cursor, which then moves on. At the end, the piece is appended |
+| white 9–16 | lines 1–8 |
+| trio 1 | cursor <, cursor >, delete the entry |
+| pair 1 | repeat the entry after itself, clear the chain (to the piece in hand) |
+| trio 2 | mute, instrument <, instrument > |
 
 ## Status (2026-12-19)
 

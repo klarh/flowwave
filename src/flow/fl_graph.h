@@ -1,29 +1,33 @@
 /* SPDX-License-Identifier: MPL-2.0
- * flowwave: the project. Each track is a chain: a source (a Pad of steps, or a Beat of drum lanes) and the transforms after it,
- * ending in the track's Out (a Fune track and its sound). A chain compiles to mini-notation for the source plus method calls for
- * the transforms: the code view shows exactly that text, and the engine plays exactly that text. */
+ * flowwave: the project. Lines of music, each played on one of the instruments (Fune's tracks): several lines can share
+ * an instrument (a kick line and a hat line on the drum kit; a bass and a counter-line on one synth). A line is
+ *   pieces    up to FL_PIECES short patterns (A..H): a Pad's steps (scale degrees) or a Beat's drum lanes, one cycle each
+ *   chain     the order they play in, one a cycle (Strudel's cat): A A B A
+ *   xf        transforms over the whole chain (.fast(2), .firstOf(4, x => x.rev()) ...)
+ * A line compiles to Strudel code (each distinct piece one mini-notation string, so a piece repeated in the chain plays
+ * the same every time, as in Strudel), and the engine plays exactly that code (tests/flow: checked against Strudel). */
 #ifndef FL_GRAPH_H
 #define FL_GRAPH_H
 #include <stdint.h>
 #include "fl_pat.h"
 
-#define FL_TRACKS 4
-#define FL_CHAIN 8          /* nodes a chain: its source and up to 7 transforms */
+#define FL_LINES 8
+#define FL_INSTR 4          /* instruments: Fune's tracks on the FM-1 */
+#define FL_PIECES 8         /* a line's pieces, A..H */
+#define FL_CHAIN 16         /* a line's chain: entries */
+#define FL_XF 6             /* a line's transforms */
 #define FL_STEPS 16
 #define FL_LANES 8          /* Fune's drum lanes: BD SD CH OH CP LT HT RIM */
 #define FL_PARAMS 4         /* a node's values (the four knobs) */
 
 typedef enum {
-    FK_NONE,                /* an empty slot (a transform turned to none: removed when the focus leaves it) */
-    FK_PAD, FK_BEAT,        /* sources */
+    FK_NONE,                /* an empty transform slot (turned to none: removed when the focus leaves it) */
+    FK_PAD, FK_BEAT,        /* a line's kind (its instrument's: a drum kit plays a Beat) */
     FK_FAST, FK_SLOW, FK_REV, FK_PALIN, FK_PLY, FK_DEGRADE, FK_EUCLID, FK_LATE, FK_EVERY,   /* transforms */
     FK_COUNT
 } FlKind;
-#define FK_FIRST_SOURCE FK_PAD
-#define FK_LAST_SOURCE FK_BEAT
 #define FK_FIRST_XF FK_FAST
 #define FK_LAST_XF FK_EVERY
-static inline int fl_kind_is_source(int k) { return k >= FK_FIRST_SOURCE && k <= FK_LAST_SOURCE; }
 
 /* a Pad step: on, its scale degree, and the per-step modifiers (mini-notation's *, @, ?, < >) */
 typedef struct {
@@ -37,56 +41,73 @@ typedef struct {
 } FlStep;
 
 typedef struct {
-    uint8_t kind;
-    int8_t p[FL_PARAMS];
-    struct {   /* (both kept: a source turned from PAD to BEAT and back keeps its steps) */
-        FlStep step[FL_STEPS];             /* FK_PAD */
-        uint16_t lane[FL_LANES];           /* FK_BEAT: a bit a step */
-    } u;
-} FlNode;
+    uint8_t len;            /* steps, 1..16: squeezed into its cycle */
+    FlStep step[FL_STEPS];  /* (a Pad's) */
+    uint16_t lane[FL_LANES];   /* (a Beat's: a bit a step; both kept, a line turned from one kind to the other keeps its notes) */
+} FlPiece;
+
+typedef struct { uint8_t kind; int8_t p[FL_PARAMS]; } FlXf;
 
 typedef struct {
-    FlNode chain[FL_CHAIN];
-    uint8_t n;              /* nodes in use (chain[0] is the source) */
-} FlTrack;
+    uint8_t kind;           /* FK_PAD or FK_BEAT */
+    uint8_t inst;           /* the instrument it plays */
+    int8_t oct, scale, key; /* a Pad's */
+    uint8_t mute;
+    FlPiece piece[FL_PIECES];
+    uint8_t chain[FL_CHAIN], nchain;   /* piece indices; nchain >= 1 */
+    FlXf xf[FL_XF];
+    uint8_t nxf;
+} FlLine;
 
 typedef struct {
-    FlTrack track[FL_TRACKS];
+    FlLine line[FL_LINES];
     uint16_t bpm;           /* one cycle is one bar of four beats: cps = bpm / 240 */
 } FlProject;
 
-/* what a compiled track plays through: how its values become notes */
+/* what a compiled line plays through: how its values become notes, on which instrument */
 typedef struct {
     int root;               /* the node to query, -1: silent */
-    uint8_t drum;           /* lanes, not notes */
+    uint8_t drum, inst;
     uint8_t scale, key, octave;
 } FlOut;
 
 typedef struct {
     FPool pool;
-    FlOut out[FL_TRACKS];
+    FlOut out[FL_LINES];
     uint32_t gen;
 } FlProgram;
 
 void fl_project_init(FlProject *p);
-void fl_node_init(FlNode *n, int kind);
+void fl_line_init(FlLine *l, int kind, int inst);
+void fl_piece_init(FlPiece *pc);
+int fl_piece_empty(const FlLine *l, const FlPiece *pc);
 const char *fl_kind_name(int kind);                 /* the chip's word: PAD, FAST ... */
-int fl_param_count(const FlNode *n);
-const char *fl_param_name(const FlNode *n, int i);
-int fl_param_text(const FlNode *n, int i, char *buf, int len);   /* the value as the card shows it */
-void fl_param_delta(FlNode *n, int i, int d);       /* a knob turned on the node */
-int fl_pad_len(const FlNode *n);                    /* a source's steps (1..16) */
 
-/* the track's code: mini-notation and method calls, as Strudel would read it. Returns its length. */
-int fl_track_code(const FlTrack *t, char *buf, int len);
-/* the source's mini-notation alone (what fl_mini parses); flags gets FL_MINI_DRUMS for a Beat */
-int fl_source_mini(const FlNode *n, char *buf, int len, int *flags);
-/* compile the whole project; 0, or -1 when something did not fit (the track that failed plays nothing) */
+/* a transform's values (the four knobs) */
+void fl_xf_init(FlXf *x, int kind);
+int fl_xf_param_count(const FlXf *x);
+const char *fl_xf_param_name(const FlXf *x, int i);
+int fl_xf_param_text(const FlXf *x, int i, char *buf, int len);
+void fl_xf_param_delta(FlXf *x, int i, int d);
+/* the source's values: a Pad's STEPS OCT SCALE KEY, a Beat's STEPS (the piece's length is STEPS) */
+int fl_src_param_count(const FlLine *l);
+const char *fl_src_param_name(const FlLine *l, int i);
+int fl_src_param_text(const FlLine *l, const FlPiece *pc, int i, char *buf, int len);
+void fl_src_param_delta(FlLine *l, FlPiece *pc, int i, int d);
+
+/* a piece as mini-notation (what fl_mini parses); flags gets FL_MINI_DRUMS for a Beat. Returns its length. */
+int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags);
+/* a line's code. FL_CODE_STRUDEL: as Strudel's REPL reads it (n(cat("..", ..)).scale(..).fast(2)); FL_CODE_TEST: the
+ * values alone (cat(mini(".."), ..).fast(2): scale degrees or drum names), for the differential test. Returns its length. */
+enum { FL_CODE_STRUDEL, FL_CODE_TEST };
+int fl_line_code(const FlLine *l, char *buf, int len, int style);
+/* compile the project; 0, or -1 when something did not fit (the line that failed plays nothing) */
 int fl_compile(const FlProject *p, FlProgram *out);
 /* an event's value as a MIDI note (a Pad's degree through its scale) or a lane; -1: none */
 int fl_out_note(const FlOut *o, FVal v);
 
 int fl_scale_count(void);
 const char *fl_scale_name(int i);
+const char *fl_key_name(int k);
 
 #endif
