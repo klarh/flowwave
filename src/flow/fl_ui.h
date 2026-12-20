@@ -46,6 +46,11 @@ typedef struct {
     KTheme th;
     uint32_t now_ms;
     uint32_t toast_ms; char toast[40];   /* a word over the nodes for a moment (the sound changed) */
+    int step_page;          /* STEP, a step held: its knobs' page (0: COND RATCHET LENGTH CHANCE, a Beat's locks; 1: VELOCITY NUDGE) */
+    uint32_t gen_seed;      /* SHIFT + pair 2's first: the next variation */
+    int gen_n;
+    uint32_t tap_ms[5]; int ntap;   /* HOME + any key: the taps (tap tempo) */
+    uint32_t tap_keys;      /* (their ends, swallowed) */
 } FlUi;
 
 /* canvas: a 240 x 240 canvas to draw on (shared with Fune's UI on the FM-1: no second 115 KB), or NULL for one of its own */

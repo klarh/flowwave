@@ -39,12 +39,34 @@ int fl_cond_period(int c) { return c >= 0 && c < FL_CONDS ? COND[c].b : 0; }
 static const char *const PERF_NAME[FL_PERF_N] = {"FAST", "HALF", "REV", "PLY 2", "PLY 4", "THIN", "ECHO", "NUDGE", "ITER", "SWING"};
 const char *fl_perf_name(int k) { return k >= 0 && k < FL_PERF_N ? PERF_NAME[k] : "?"; }
 static const char *const EVERY_NAME[EV_COUNT] = {"REV", "FAST 2", "PLY 2", "DEGRADE"};
+/* the arpeggiator: the order the chord's notes are picked in (mini-notation indices: Strudel's arp takes them modulo the
+ * chord's size, lowest first), at a rate of notes a cycle */
+enum { ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_CONVERGE, ARP_MODES };
+static const char *const ARP_NAME[ARP_MODES] = {"UP", "DOWN", "UP-DN", "CONV"};
+static const char *const ARP_IDX[ARP_MODES] = {"0 1 2", "2 1 0", "0 1 2 1", "0 2 1"};
+static const uint8_t ARP_RATE[] = {4, 8, 16, 32};
+#define NARP_RATE ((int)(sizeof ARP_RATE / sizeof *ARP_RATE))
+/* motion: its shapes, its periods (cycles, as n/d) */
+enum { MO_SINE, MO_TRI, MO_SAW, MO_RAMP, MO_SQUARE, MO_RANDOM, MO_SHAPES };
+static const char *const MO_NAME[MO_SHAPES] = {"SINE", "TRI", "SAW", "RAMP", "SQUARE", "RANDOM"};
+static const struct { uint8_t n, d; } MO_PERIOD[] = {{1, 4}, {1, 2}, {1, 1}, {2, 1}, {4, 1}, {8, 1}, {16, 1}};
+#define NMO_PERIOD ((int)(sizeof MO_PERIOD / sizeof *MO_PERIOD))
+
+int fl_step_vel(const FlStep *s) { return s->ex & 3; }
+int fl_step_nudge(const FlStep *s) { return (int8_t)(uint8_t)(s->ex << 3) >> 5; }
+void fl_step_set_vel(FlStep *s, int v) { s->ex = (uint8_t)((s->ex & ~3u) | ((unsigned)(v < 0 ? 0 : v >= FL_VELS ? FL_VELS - 1 : v))); }
+void fl_step_set_nudge(FlStep *s, int n)
+{
+    n = n < -3 ? -3 : n > 3 ? 3 : n;
+    s->ex = (uint8_t)((s->ex & ~0x1Cu) | (((unsigned)n & 7u) << 2));
+}
+int fl_vel_value(int v) { return v == FL_VEL_ACCENT ? 127 : v == FL_VEL_SOFT ? 60 : 100; }
 
 int fl_scale_count(void) { return NSCALES; }
 const char *fl_scale_name(int i) { return i >= 0 && i < NSCALES ? SCALES[i].name : "?"; }
 
 static const char *const KIND_NAME[FK_COUNT] = {"-", "PAD", "BEAT", "FAST", "SLOW", "REV", "PALIN", "PLY", "DEGRADE", "EUCLID", "LATE", "EVERY",
-                                                "SWING", "OFF", "ITER", "CHUNK", "SOMETIMES"};
+                                                "SWING", "OFF", "ITER", "CHUNK", "SOMETIMES", "ARP", "MOTION"};
 const char *fl_kind_name(int k) { return k >= 0 && k < FK_COUNT ? KIND_NAME[k] : "?"; }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -70,11 +92,13 @@ int fl_step_locked(const FlStep *st)
     return 0;
 }
 
+int fl_step_tagged(const FlStep *st) { return st->ex || fl_step_locked(st); }
+
 int fl_piece_locked(const FlLine *l, const FlPiece *pc)
 {
     int i;
     (void)l;
-    for (i = 0; i < FL_STEPS; i++) if (fl_step_locked(&pc->step[i])) return 1;
+    for (i = 0; i < FL_STEPS; i++) if (fl_step_tagged(&pc->step[i])) return 1;
     return 0;
 }
 
@@ -113,6 +137,8 @@ void fl_xf_init(FlXf *x, int kind)
     case FK_ITER: x->p[0] = 4; break;
     case FK_CHUNK: x->p[0] = 4; x->p[1] = EV_FAST; break;
     case FK_SOMETIMES: x->p[0] = 10; x->p[1] = EV_FAST; break;
+    case FK_ARP: x->p[0] = ARP_UP; x->p[1] = 2; break;               /* up, 16 a cycle */
+    case FK_MOTION: x->p[0] = 0; x->p[1] = MO_SINE; x->p[2] = 3; x->p[3] = 8; break;   /* K1, a sine over 2 cycles, 40 % */
     default: break;
     }
 }
@@ -149,7 +175,8 @@ int fl_xf_param_count(const FlXf *x)
     switch (x->kind) {
     case FK_FAST: case FK_SLOW: case FK_PLY: case FK_DEGRADE: case FK_LATE: case FK_ITER: return 1;
     case FK_EUCLID: return 3;
-    case FK_EVERY: case FK_SWING: case FK_OFF: case FK_CHUNK: case FK_SOMETIMES: return 2;
+    case FK_EVERY: case FK_SWING: case FK_OFF: case FK_CHUNK: case FK_SOMETIMES: case FK_ARP: return 2;
+    case FK_MOTION: return 4;
     default: return 0;
     }
 }
@@ -169,6 +196,8 @@ const char *fl_xf_param_name(const FlXf *x, int i)
     case FK_ITER: return i == 0 ? "PARTS" : "";
     case FK_CHUNK: return i == 0 ? "PARTS" : i == 1 ? "DO" : "";
     case FK_SOMETIMES: return i == 0 ? "CHANCE" : i == 1 ? "DO" : "";
+    case FK_ARP: return i == 0 ? "ORDER" : i == 1 ? "RATE" : "";
+    case FK_MOTION: { static const char *const mo[4] = {"MOVES", "SHAPE", "BARS", "DEPTH"}; return i >= 0 && i < 4 ? mo[i] : ""; }
     default: return "";
     }
 }
@@ -190,6 +219,16 @@ int fl_xf_param_text(const FlXf *x, int i, char *b, int len)
         return i == 0 ? snprintf(b, (size_t)len, "%d/%d", SWING[k].n, SWING[k].d) : snprintf(b, (size_t)len, "1/%d", SWING_N[k]);
     }
     case FK_OFF: return i == 0 ? snprintf(b, (size_t)len, "%d/16", v) : snprintf(b, (size_t)len, "%+d", v);
+    case FK_ARP: return i == 0 ? snprintf(b, (size_t)len, "%s", ARP_NAME[clampi(v, 0, ARP_MODES - 1)])
+                               : snprintf(b, (size_t)len, "%d", ARP_RATE[clampi(v, 0, NARP_RATE - 1)]);
+    case FK_MOTION:
+        switch (i) {
+        case 0: return snprintf(b, (size_t)len, "K%d", v + 1);
+        case 1: return snprintf(b, (size_t)len, "%s", MO_NAME[clampi(v, 0, MO_SHAPES - 1)]);
+        case 2: { const int k = clampi(v, 0, NMO_PERIOD - 1);
+                  return MO_PERIOD[k].d == 1 ? snprintf(b, (size_t)len, "%d", MO_PERIOD[k].n) : snprintf(b, (size_t)len, "%d/%d", MO_PERIOD[k].n, MO_PERIOD[k].d); }
+        default: return snprintf(b, (size_t)len, "%+d%%", v * 5);
+        }
     default: return snprintf(b, (size_t)len, "%d", v);
     }
 }
@@ -210,6 +249,8 @@ void fl_xf_param_delta(FlXf *x, int i, int d)
     case FK_ITER: lo = 2; hi = 8; break;
     case FK_CHUNK: lo = i == 0 ? 2 : 0; hi = i == 0 ? 8 : EV_COUNT - 1; break;
     case FK_SOMETIMES: lo = i == 0 ? 1 : 0; hi = i == 0 ? 19 : EV_COUNT - 1; break;
+    case FK_ARP: lo = 0; hi = i == 0 ? ARP_MODES - 1 : NARP_RATE - 1; break;
+    case FK_MOTION: lo = i == 3 ? -20 : 0; hi = i == 0 ? FL_LOCKS - 1 : i == 1 ? MO_SHAPES - 1 : i == 2 ? NMO_PERIOD - 1 : 20; break;
     default: return;
     }
     x->p[i] = (int8_t)clampi(x->p[i] + d, lo, hi);
@@ -413,6 +454,21 @@ static void xf_code(Out *o, const FlXf *n, int drum, int test)
         put(o, ")");
         break;
     }
+    case FK_ARP:
+        put(o, test ? ".arp(mini(\"{" : ".arp(\"{"); put(o, ARP_IDX[clampi(n->p[0], 0, ARP_MODES - 1)]);   /* (the REPL reads a string as mini) */
+        putf(o, test ? "}%%%d\"))" : "}%%%d\")", ARP_RATE[clampi(n->p[1], 0, NARP_RATE - 1)], 0);
+        break;
+    case FK_MOTION:   /* (no Strudel of its own: the macros are Fune's. Said in a comment, which Strudel reads past) */
+        if (!test) {
+            char per[8];
+            const int k = clampi(n->p[2], 0, NMO_PERIOD - 1);
+            if (MO_PERIOD[k].d == 1) snprintf(per, sizeof per, "%d", MO_PERIOD[k].n); else snprintf(per, sizeof per, "%d/%d", MO_PERIOD[k].n, MO_PERIOD[k].d);
+            putf(o, " /* K%d: ", n->p[0] + 1, 0);
+            put(o, MO_NAME[clampi(n->p[1], 0, MO_SHAPES - 1)]);
+            put(o, " / "); put(o, per);
+            putf(o, " %+d%% */", n->p[3] * 5, 0);
+        }
+        break;
     default: break;
     }
 }
@@ -430,7 +486,16 @@ static FlXf perf_xf(int k)
     return x;
 }
 
-static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, char *buf, int len, int style)
+/* a perform transform: every cycle, or only the first of every n (.firstOf(n, x => x.fast(2))) */
+static void perf_code(Out *o, const uint8_t *every, int k, int drum, int test)
+{
+    const FlXf x = perf_xf(k);
+    const int n = every ? every[k] : 0;
+    if (n > 1) { putf(o, ".firstOf(%d, x => x", n, 0); xf_code(o, &x, drum, test); put(o, ")"); }
+    else xf_code(o, &x, drum, test);
+}
+
+static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, const uint8_t *every, char *buf, int len, int style)
 {
     Out o = {buf, 0, len};
     char mini[768];
@@ -454,11 +519,11 @@ static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned
         put(&o, sc);
     }
     for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i], drum, test);
-    for (i = 0; i < FL_PERF_N; i++) if (perf >> i & 1u) { const FlXf x = perf_xf(i); xf_code(&o, &x, drum, test); }
+    for (i = 0; i < FL_PERF_N; i++) if (perf >> i & 1u) perf_code(&o, every, i, drum, test);
     return o.n;
 }
 
-int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, buf, len, style); }
+int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, NULL, buf, len, style); }
 
 int fl_line_chain(const FlProject *p, int line, const uint8_t **chain)
 {
@@ -474,7 +539,7 @@ int fl_project_line_code(const FlProject *p, int line, char *buf, int len, int s
 {
     const uint8_t *chain;
     const int n = fl_line_chain(p, line, &chain);
-    return line_code(&p->line[line], chain, n, line_perf(p, line), buf, len, style);
+    return line_code(&p->line[line], chain, n, line_perf(p, line), p->perf_every, buf, len, style);
 }
 
 /* ---- compilation ---- */
@@ -533,9 +598,16 @@ static int xf_build(FPool *p, const FlXf *n, int in, int drum)
         int k[2];
         k[0] = fl_degrade(p, in, x, 0);
         k[1] = do_build(p, n->p[1], fl_undegrade(p, in, x));
-        return k[0] < 0 || k[1] < 0 ? -1 : fl_list(p, FP_STACK, k, NULL, 2);
+        if (k[0] < 0 || k[1] < 0) return -1;
+        return fl_add(p, fl_list(p, FP_STACK, k, NULL, 2), 0);   /* (Strudel joins over x, a pattern of cycles: parts cut where a cycle starts; add 0 cuts so) */
     }
-    default: return in;   /* FK_NONE: passes through */
+    case FK_ARP: {
+        char idx[32];
+        const char *err;
+        snprintf(idx, sizeof idx, "{%s}%%%d", ARP_IDX[clampi(n->p[0], 0, ARP_MODES - 1)], ARP_RATE[clampi(n->p[1], 0, NARP_RATE - 1)]);
+        return fl_arp(p, in, fl_mini(p, idx, &err));
+    }
+    default: return in;   /* FK_NONE, FK_MOTION: the notes pass through */
     }
 }
 
@@ -593,7 +665,11 @@ int fl_compile(const FlProject *pr, FlProgram *out)
         if (bad) { bad = 0; out->pool.full = 1; continue; }
         root = nchain == 1 ? kids[0] : fl_list(&out->pool, FP_CAT, kids, NULL, nchain);
         for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root, o->drum);
-        for (i = 0; root >= 0 && i < FL_PERF_N; i++) if (perf >> i & 1u) { const FlXf x = perf_xf(i); root = xf_build(&out->pool, &x, root, o->drum); }
+        for (i = 0; root >= 0 && i < FL_PERF_N; i++) if (perf >> i & 1u) {
+            const FlXf x = perf_xf(i);
+            const int every = pr->perf_every[i];
+            root = every > 1 ? fl_first_of(&out->pool, every, xf_build(&out->pool, &x, root, o->drum), root) : xf_build(&out->pool, &x, root, o->drum);
+        }
         if (root < 0) continue;
         o->root = root;
     }
@@ -612,4 +688,38 @@ int fl_out_note(const FlOut *o, FVal v)
         return note < 0 || note > 127 ? -1 : note;
     }
     return -1;
+}
+
+/* ---- motion ---- */
+
+static double mo_shape(int shape, double ph, double cyc)   /* ph: 0..1 through the period; -1..1 */
+{
+    switch (shape) {
+    case MO_SINE: {   /* (a parabola a half: no libm) */
+        const double x = ph < 0.5 ? ph : ph - 0.5, y = 16.0 * x * (0.5 - x);
+        return ph < 0.5 ? y : -y;
+    }
+    case MO_TRI: return ph < 0.5 ? 4.0 * ph - 1.0 : 3.0 - 4.0 * ph;
+    case MO_SAW: return 2.0 * ph - 1.0;
+    case MO_RAMP: return 1.0 - 2.0 * ph;
+    case MO_SQUARE: return ph < 0.5 ? 1.0 : -1.0;
+    default: return 2.0 * fl_time_rand(cyc) - 1.0;   /* random: a new value each period, held */
+    }
+}
+
+int fl_line_motion(const FlLine *l, double pos, int8_t mod[FL_LOCKS])
+{
+    int i, k, any = 0, acc[FL_LOCKS] = {0, 0, 0, 0}, on[FL_LOCKS] = {0, 0, 0, 0};
+    for (i = 0; i < l->nxf; i++) {
+        const FlXf *x = &l->xf[i];
+        if (x->kind != FK_MOTION || !x->p[3]) continue;
+        {
+            const int pk = clampi(x->p[2], 0, NMO_PERIOD - 1), t = clampi(x->p[0], 0, FL_LOCKS - 1);
+            const double per = (double)MO_PERIOD[pk].n / MO_PERIOD[pk].d, c = pos / per, ph = c - fl_floor(c);
+            acc[t] += (int)(mo_shape(clampi(x->p[1], 0, MO_SHAPES - 1), ph, fl_floor(c)) * x->p[3] * 5.0);
+            on[t] = 1; any = 1;
+        }
+    }
+    for (k = 0; k < FL_LOCKS; k++) mod[k] = on[k] ? (int8_t)clampi(acc[k], -100, 100) : (int8_t)FL_MOD_NONE;
+    return any;
 }

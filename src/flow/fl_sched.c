@@ -6,6 +6,7 @@
 #define SLICE 32u           /* frames between the notes' checks (0.7 ms at 44.1 kHz; Fune's control block is 32 too) */
 #define GATE 0.9            /* a note sounds for this much of its whole */
 #define CHUNK (FL_GRID / 16)   /* the most one query spans (a 16th of a cycle) */
+#define MOD_FRAMES 256u     /* motion sent this often (5 ms at 48 kHz) */
 
 void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx)
 {
@@ -18,6 +19,7 @@ void fl_sched_init(FlSched *s, uint32_t rate, FlNoteFn note, void *ctx)
     s->land_q = -1;
     s->quant = FL_GRID;
     for (t = 0; t < FL_LINES; t++) s->prog[0].out[t].root = s->prog[1].out[t].root = -1;
+    for (t = 0; t < FL_INSTR; t++) s->last[t].line = FL_LINE_NONE;
     s->shown_q = -1;
     s->note = note;
     s->ctx = ctx;
@@ -55,6 +57,13 @@ static void release_all(FlSched *s)
             if (s->held[t][k]) { s->held[t][k] = 0; s->firing = s->frame; s->note(s->ctx, t, k, 0, 0); }
 }
 
+/* the step a tag names (piece * 16 + step + 1 of `line`); NULL: none */
+static const FlStep *tag_step(const FlSched *s, int line, int tag)
+{
+    if (!tag || !s->proj || line >= FL_LINES) return NULL;
+    return &s->proj->line[line].piece[((tag - 1) / FL_STEPS) % FL_PIECES].step[(tag - 1) % FL_STEPS];
+}
+
 /* ---- the main loop's half ---- */
 
 /* the notes with onsets in [q0, q1) (grid units, inside one cycle) into `stage`; returns how many */
@@ -80,7 +89,11 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
             e->t = fr_to_d(h->whole.b);
             e->len = o->drum ? 0.f : (float)(fr_to_d(fr_sub(h->whole.e, h->whole.b)) * GATE);
             e->track = o->inst; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
-            e->drum = o->drum; e->line = (uint8_t)t; e->tag = h->v.tag;
+            e->drum = o->drum; e->line = (uint8_t)t; e->tag = h->v.tag; e->nud = 0;
+            {
+                const FlStep *st = tag_step(s, t, h->v.tag);   /* (the step's velocity and nudge, read as it is queried) */
+                if (st && st->ex) { e->vel = (uint8_t)fl_vel_value(fl_step_vel(st)); e->nud = (int8_t)fl_step_nudge(st); }
+            }
         }
     }
     return n;
@@ -175,7 +188,7 @@ static FlEv *queue(FlSched *s, uint64_t frame, uint32_t len, int track, int note
     if (s->nev >= FL_QUEUE) { s->dropped++; return NULL; }
     e = &s->ev[s->nev++];
     e->frame = frame; e->len = len; e->track = (uint8_t)track; e->note = (int16_t)note; e->vel = (uint8_t)vel;
-    e->on = (uint8_t)on; e->drum = (uint8_t)drum; e->line = 0; e->tag = 0;
+    e->on = (uint8_t)on; e->drum = (uint8_t)drum; e->line = FL_LINE_NONE; e->tag = 0;
     return e;
 }
 
@@ -200,10 +213,23 @@ void fl_sched_preview(FlSched *s, void (*lock)(int on), int inst, int note, int 
 /* a step's locks, from its tag (piece * 16 + step + 1); NULL: none */
 static const uint8_t *step_locks(const FlSched *s, int line, int tag)
 {
-    const FlStep *st;
-    if (!tag || !s->proj || line >= FL_LINES) return NULL;
-    st = &s->proj->line[line].piece[((tag - 1) / FL_STEPS) % FL_PIECES].step[(tag - 1) % FL_STEPS];
-    return fl_step_locked(st) ? st->lk : NULL;
+    const FlStep *st = tag_step(s, line, tag);
+    return st && fl_step_locked(st) ? st->lk : NULL;
+}
+
+/* the cycle position at frame f (stopped: where it stopped) */
+static double pos_at(const FlSched *s, uint64_t f)
+{
+    const uint16_t bpm = s->bpm ? s->bpm : 120;
+    if (!s->running || f < s->base_frame) return s->pos;
+    return s->base_pos + (double)(f - s->base_frame) * (bpm / 240.0) / (double)s->rate;
+}
+
+/* the line's motion at frame f: into mod, or NULL when it has none */
+static const int8_t *line_mod(const FlSched *s, int line, uint64_t f, int8_t *mod)
+{
+    if (line >= FL_LINES || !s->proj) return NULL;
+    return fl_line_motion(&s->proj->line[line], pos_at(s, f), mod) ? mod : NULL;
 }
 
 /* send what is due by `upto`: ends first (a note struck again on the same frame sounds); a start queues its own end */
@@ -222,7 +248,11 @@ static void fire(FlSched *s, uint64_t upto)
                     if (*h < 255) (*h)++;
                     if (e.len != FL_HELD) queue(s, e.frame + (e.len ? e.len : 1u), 0, e.track, e.note, 0, 0, 0);
                 }
-                if (s->locks) s->locks(s->ctx, e.track, e.note, e.drum, step_locks(s, e.line, e.tag));
+                if (s->locks) {
+                    int8_t mod[FL_LOCKS];
+                    s->locks(s->ctx, e.track, e.note, e.drum, step_locks(s, e.line, e.tag), line_mod(s, e.line, e.frame, mod));
+                }
+                if (e.track < FL_INSTR && !e.drum) { s->last[e.track].line = e.line; s->last[e.track].tag = e.tag; s->last[e.track].note = e.note; }
                 s->note(s->ctx, e.track, e.note, e.vel, 1);
             } else {
                 uint8_t *h = &s->held[e.track][e.note & 127];
@@ -243,10 +273,12 @@ void fl_sched_block(FlSched *s, uint32_t frames, FlRenderFn render, void *rctx)
         end = s->base_pos + (double)(s->frame + frames - s->base_frame) * cps / (double)s->rate;
         for (i = 0; i < s->nahead;) {   /* the notes due in this block: to frames */
             const FlAhead a = s->ahead[i];
-            if (a.t >= end) { i++; continue; }
+            double at = a.t + (double)a.nud / FL_NUDGE_DIV;   /* (nudged: earlier or later than its place) */
+            if (at < 0) at = 0;
+            if (at >= end) { i++; continue; }
             s->ahead[i] = s->ahead[--s->nahead];
             {
-                const double on = (a.t - s->pos) * fpc, len = a.len * fpc;
+                const double on = (at - s->pos) * fpc, len = a.len * fpc;
                 if (on < late) { s->late++; continue; }   /* (the main loop fell behind: skipped, not sent in a bunch) */
                 FlEv *e = queue(s, s->frame + (uint64_t)(on > 0 ? fl_floor(on + 0.5) : 0), a.drum ? 0u : (uint32_t)(len < 1 ? 1 : len),
                                 a.track, a.note, a.vel, 1, a.drum);
@@ -257,6 +289,16 @@ void fl_sched_block(FlSched *s, uint32_t frames, FlRenderFn render, void *rctx)
             const uint32_t n = frames - off < SLICE ? frames - off : SLICE;
             fire(s, s->frame + off);
             render(rctx, off, n);
+        }
+        s->mod_frames += frames;
+        if (s->locks && s->mod_frames >= MOD_FRAMES) {   /* motion, moving on under the synth notes held (a drum's: at its hits) */
+            int t;
+            s->mod_frames = 0;
+            for (t = 0; t < FL_INSTR; t++) {
+                int8_t mod[FL_LOCKS];
+                const int8_t *m = s->last[t].line != FL_LINE_NONE ? line_mod(s, s->last[t].line, s->frame + frames, mod) : NULL;
+                if (m) s->locks(s->ctx, t, s->last[t].note, 0, step_locks(s, s->last[t].line, s->last[t].tag), m);
+            }
         }
         s->frame += frames;
         s->pos = end;

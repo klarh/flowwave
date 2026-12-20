@@ -50,6 +50,7 @@ typedef enum {
     FP_ADD,         /* kid, i0 added to each value (not a drum's) */
     FP_SWING,       /* kid, i0 = n, r = swing: Strudel's swingBy(r, n) (each 1/n's second half later by r/2 of it) */
     FP_CHUNK,       /* kids[0] transformed, kids[1] plain; i0 = n: Strudel's fastChunk (cycle c: its (c mod n)th 1/n transformed) */
+    FP_ARP,         /* kids[0] the notes, kids[1] the indices: Strudel's arp (congruent events a chord; each index picks one) */
     FP_COUNT
 } FOp;
 
@@ -89,6 +90,7 @@ int fl_add(FPool *p, int kid, int n);
 int fl_swing(FPool *p, int kid, FRat swing, int n);
 int fl_chunk(FPool *p, int n, int transformed, int plain);
 int fl_undegrade(FPool *p, int kid, FRat amount);   /* kept when rand < amount */
+int fl_arp(FPool *p, int kid, int indices);
 
 /* query: appends the events of `node` in span to a; returns the number appended or -1 (overflow) */
 int fl_query(const FPool *p, int node, FSpan span, FArena *a);

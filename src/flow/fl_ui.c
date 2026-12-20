@@ -65,6 +65,7 @@ static int kinds_follow(FlUi *u)
 }
 
 #define TOAST_MS 1500u
+static void toast_show(FlUi *u) { u->toast_ms = u->now_ms ? u->now_ms : 1; }
 /* the line's instrument and its sound, named for a moment (PRESETS, ALGORITHM, a black key) */
 static void sound_toast(FlUi *u)
 {
@@ -219,6 +220,18 @@ static void step_knob(FlUi *u, int k, int d)
     fl_ui_publish(u);
 }
 
+/* a step's second page: its velocity (SOFT NORMAL ACCENT, as a dial) and its nudge */
+static const char *const VEL_NAME[FL_VELS] = {"NORM", "ACC", "SOFT"};
+static void step_ex_turn(FlUi *u, FlStep *s, int k, int d)
+{
+    if (k == 0) {
+        static const int dial[FL_VELS] = {0, 1, -1}, back[3] = {FL_VEL_SOFT, FL_VEL_NORMAL, FL_VEL_ACCENT};
+        fl_step_set_vel(s, back[clampi(dial[fl_step_vel(s)] + (d > 0 ? 1 : -1), -1, 1) + 1]);
+    } else if (k == 1) fl_step_set_nudge(s, fl_step_nudge(s) + (d > 0 ? 1 : -1));
+    else return;
+    fl_ui_publish(u);
+}
+
 static void cursor_move(FlUi *u, int d)
 {
     const int len = pc(u)->len;
@@ -293,6 +306,62 @@ static void preview(FlUi *u, int step, int lane)
     }
 }
 
+/* ---- a piece made up (SHIFT + pair 2's first): each press another variation ---- */
+
+static uint32_t rnd(FlUi *u)
+{
+    uint32_t x = u->gen_seed ? u->gen_seed : (u->now_ms | 1u) * 2654435761u;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    return u->gen_seed = x ? x : 1u;
+}
+
+/* a Pad: notes on the strong steps more often, a melody wandering by small steps from the root */
+static void gen_pad(FlUi *u, FlPiece *P)
+{
+    int i, deg = 0;
+    for (i = 0; i < FL_STEPS; i++) {   /* each step cleared but its locks (they are its sound) */
+        FlStep *s = &P->step[i];
+        uint8_t lk[FL_LOCKS];
+        memcpy(lk, s->lk, sizeof lk);
+        step_clear(s);
+        memcpy(s->lk, lk, sizeof lk);
+    }
+    for (i = 0; i < P->len; i++) {
+        FlStep *s = &P->step[i];
+        const int chance = i == 0 ? 90 : i % 4 == 0 ? 70 : i % 2 == 0 ? 40 : 22;
+        if ((int)(rnd(u) % 100) >= chance) continue;
+        {
+            static const int8_t walk[8] = {-2, -1, -1, 0, 1, 1, 2, 3};
+            if (i) deg = clampi(deg + walk[rnd(u) % 8], -3, 9);
+        }
+        s->on = 1; s->deg = (int8_t)deg;
+        if (i + 1 < P->len && rnd(u) % 6 == 0) { s->len = 2; i++; }   /* (held over the next) */
+    }
+}
+
+/* a Beat's lane in hand: a Euclidean rhythm of a size that suits the drum, turned at random (the snare and clap on the back beat) */
+static void gen_lane(FlUi *u, FlPiece *P, int lane)
+{
+    static const uint8_t pulses[FL_LANES][3] = {{3, 4, 5}, {2, 2, 3}, {6, 8, 11}, {1, 2, 3}, {1, 2, 2}, {2, 3, 5}, {2, 3, 5}, {3, 5, 7}};
+    uint8_t bits[64];
+    const int len = P->len, k = clampi(pulses[lane & 7][rnd(u) % 3] * len / 16, 1, len);
+    const int rot = lane == 0 ? 0 : (lane == 1 || lane == 4) ? len / 4 : (int)(rnd(u) % (uint32_t)len);
+    uint16_t m = 0;
+    int i;
+    if (fl_bjorklund(k, len, rot, bits, 64) < 0) return;
+    for (i = 0; i < len; i++) if (bits[i]) m |= (uint16_t)(1u << i);
+    P->lane[lane] = m;
+}
+
+static void generate(FlUi *u)
+{
+    FlLine *l = ln(u);
+    if (l->kind == FK_BEAT) gen_lane(u, pc(u), u->lane[u->line]); else gen_pad(u, pc(u));
+    fl_ui_publish(u);
+    snprintf(u->toast, sizeof u->toast, "MADE UP: VARIATION %d", ++u->gen_n);
+    toast_show(u);
+}
+
 static void key_step(FlUi *u, int id)
 {
     FlLine *l = ln(u);
@@ -308,6 +377,7 @@ static void key_step(FlUi *u, int id)
             return;
         }
         if (b <= BK_T1C) piece_keys(u, b);
+        else if (u->shift && b == BK_P2A) generate(u);
         else if (u->shift && b == BK_P2B) { *lane = 7; if (stopped(u)) preview(u, -1, *lane); }   /* RIM */
         else if (u->shift && b == BK_T2C) { P->lane[*lane] = 0; fl_ui_publish(u); }        /* the lane cleared */
         else if (b >= BK_P1A && b <= BK_P2B) { *lane = b - BK_P1A; if (stopped(u)) preview(u, -1, *lane); }   /* (its sound, in this kit) */
@@ -322,6 +392,7 @@ static void key_step(FlUi *u, int id)
         preview(u, u->cursor, -1);   /* (a note on or changed: heard at once; off: nothing) */
         return;
     }
+    if (u->shift && b == BK_P2A) { generate(u); return; }
     switch (b) {
     case BK_T1A: case BK_T1B: case BK_T1C: piece_keys(u, b); break;
     case BK_P1A: u->cursor ^= 8; break;   /* the beat: 2 */
@@ -372,7 +443,21 @@ static void key_arrange(FlUi *u, int id)
         fl_ui_publish(u);
         return;
     }
-    if (id < 16) { line_select(u, id - 8); return; }
+    if (id < 16) {   /* a line; another line's key held: that line copied onto this one */
+        int src;
+        for (src = 8; src < 16; src++) if (src != id && (u->held >> src & 1u)) break;
+        if (src < 16) {
+            u->proj.line[id - 8] = u->proj.line[src - 8];
+            u->piece[id - 8] = u->piece[src - 8]; u->lane[id - 8] = u->lane[src - 8];
+            kinds_follow(u);
+            fl_ui_publish(u);
+            snprintf(u->toast, sizeof u->toast, "LINE %d COPIED TO %d", src - 7, id - 7);
+            toast_show(u);
+            return;
+        }
+        line_select(u, id - 8);
+        return;
+    }
     switch (id - 16) {
     case BK_T1A: case BK_T1B: {   /* the cursor: the entries and the empty slot after them, round the ends */
         const int n = l->nchain < FL_CHAIN ? l->nchain + 1 : FL_CHAIN;
@@ -419,11 +504,28 @@ static void perf_update(FlUi *u)
 static void key_perform(FlUi *u, int id, int down)
 {
     if (id >= 16 && id - 16 < FL_PERF_N) {
-        if (down && u->shift) { u->perf_latch ^= (uint16_t)(1u << (id - 16)); u->held &= ~(1u << id); }   /* (a latch: not held as well) */
+        if (down && u->shift) {
+            u->perf_latch ^= (uint16_t)(1u << (id - 16)); u->held &= ~(1u << id);   /* (a latch: not held as well) */
+            if (!(u->perf_latch >> (id - 16) & 1u) && u->proj.perf_every[id - 16]) { u->proj.perf_every[id - 16] = 0; publish_now(u); }
+        }
         perf_update(u);
         return;
     }
     if (!down) return;
+    if (id < 8 && (u->held >> 16 & ((1u << FL_PERF_N) - 1u))) {   /* a transform held + white n: latched, on the first of every n cycles */
+        int k;
+        for (k = 0; k < FL_PERF_N; k++) {
+            if (!(u->held >> (16 + k) & 1u)) continue;
+            u->proj.perf_every[k] = (uint8_t)(id + 1);
+            u->perf_latch |= (uint16_t)(1u << k);
+            u->held &= ~(1u << (16 + k));
+            snprintf(u->toast, sizeof u->toast, id ? "%s: 1ST OF EVERY %d" : "%s: EVERY CYCLE", fl_perf_name(k), id + 1);
+        }
+        toast_show(u);
+        perf_update(u);
+        publish_now(u);
+        return;
+    }
     if (id < 8) { u->proj.perf_lines ^= (uint8_t)(1u << id); publish_now(u); }
     else if (id < 16) { FlLine *l = &u->proj.line[id - 8]; l->mute = !l->mute; publish_now(u); }
 }
@@ -538,9 +640,31 @@ static void view_set(FlUi *u, int v)
     for (i = 0; i < 16; i++) live_off(u, i);   /* (the keys sounding let go) */
     if (u->view == FL_VIEW_PERFORM && v != FL_VIEW_PERFORM && (u->proj.perf || u->perf_latch)) {
         u->proj.perf = u->perf_latch = 0;
+        memset(u->proj.perf_every, 0, sizeof u->proj.perf_every);
         publish_now(u);
     }
     u->view = v;
+}
+
+/* tap tempo: the taps' average gap, from the second on (a pause of 2 s starts again) */
+static void tap(FlUi *u)
+{
+    const uint32_t now = u->now_ms;
+    int i;
+    if (u->ntap && now - u->tap_ms[u->ntap - 1] > 2000u) u->ntap = 0;
+    if (u->ntap == 5) { memmove(u->tap_ms, u->tap_ms + 1, 4 * sizeof *u->tap_ms); u->ntap = 4; }
+    u->tap_ms[u->ntap++] = now;
+    if (u->ntap < 2) { snprintf(u->toast, sizeof u->toast, "TAP"); toast_show(u); return; }
+    {
+        const uint32_t gap = (u->tap_ms[u->ntap - 1] - u->tap_ms[0]) / (uint32_t)(u->ntap - 1);
+        if (!gap) return;
+        i = clampi((int)((60000u + gap / 2) / gap), 40, 300);
+    }
+    u->proj.bpm = (uint16_t)i;
+    if (u->sched) u->sched->bpm = u->proj.bpm;
+    u->app->bpm = u->proj.bpm;
+    snprintf(u->toast, sizeof u->toast, "TAP  %d BPM", i);
+    toast_show(u);
 }
 
 int fl_ui_action(FlUi *u, const KAction *e)
@@ -559,9 +683,11 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_KEY: {
         const int id = e->a, down = e->b != 0;
         if (id < 0 || id > 26) return 1;
+        if (u->home_held && down) { tap(u); u->tap_keys |= 1u << id; return 1; }   /* HOME + any key: tap tempo */
+        if (!down && (u->tap_keys >> id & 1u)) { u->tap_keys &= ~(1u << id); return 1; }
         if (id == 16 + BK_SHIFT) { u->shift = down; return 1; }
         if (down) { u->held |= 1u << id; u->keys_down++; }
-        else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; }
+        else { u->held &= ~(1u << id); if (u->keys_down > 0) u->keys_down--; if (!u->keys_down) u->step_page = 0; }
         switch (u->view) {
         case FL_VIEW_ARRANGE: if (down) key_arrange(u, id); break;
         case FL_VIEW_PERFORM: key_perform(u, id, down); break;
@@ -583,6 +709,12 @@ int fl_ui_action(FlUi *u, const KAction *e)
         }
         if (u->view == FL_VIEW_STEP) {
             if (u->shift) { lock_turn(u, &pc(u)->step[u->cursor], e->a, d); return 1; }   /* the selected step's locks */
+            if (u->keys_down > 0 && u->step_page == 1) {   /* the held step's (a Beat's: each held one's) velocity and nudge */
+                int i;
+                if (l->kind == FK_PAD) step_ex_turn(u, &pc(u)->step[u->cursor], e->a, d);
+                else for (i = 0; i < 16; i++) if (u->held >> i & 1u) step_ex_turn(u, &pc(u)->step[i], e->a, d);
+                return 1;
+            }
             if (u->keys_down > 0 && l->kind == FK_BEAT) {   /* a Beat's step held: its locks */
                 int i;
                 for (i = 0; i < 16; i++) if (u->held >> i & 1u) lock_turn(u, &pc(u)->step[i], e->a, d);
@@ -594,7 +726,9 @@ int fl_ui_action(FlUi *u, const KAction *e)
         else if (x) { fl_xf_param_delta(x, e->a, d); fl_ui_publish(u); }
         return 1;
     }
-    case K_ACT_SELECT_DELTA: focus_move(u, e->a); return 1;
+    case K_ACT_SELECT_DELTA:
+        if (u->view == FL_VIEW_STEP && u->keys_down > 0) { if (e->a) u->step_page ^= 1; return 1; }   /* a step held: its other page */
+        focus_move(u, e->a); return 1;
     case K_ACT_TYPE_DELTA: kind_turn(u, e->a); return 1;
     case K_ACT_PLAY:
         if (u->sched) u->sched->playing = !u->sched->playing;
@@ -727,6 +861,8 @@ static void xf_label(const FlXf *x, char *b, int len)
     case FK_SOMETIMES: snprintf(b, (size_t)len, "SOME %d%%", x->p[0] * 5); break;
     case FK_SWING: fl_xf_param_text(x, 0, v, sizeof v); snprintf(b, (size_t)len, "SWING %s", v); break;
     case FK_OFF: snprintf(b, (size_t)len, "OFF %+d", x->p[1]); break;
+    case FK_ARP: fl_xf_param_text(x, 0, v, sizeof v); snprintf(b, (size_t)len, "ARP %s", v); break;
+    case FK_MOTION: fl_xf_param_text(x, 1, v, sizeof v); snprintf(b, (size_t)len, "K%d %.4s", x->p[0] + 1, v); break;
     default: snprintf(b, (size_t)len, "%s", fl_kind_name(x->kind)); break;
     }
 }
@@ -897,7 +1033,7 @@ static void draw_grid(FlUi *u, double pos)
             if (s->cond) g_fill(c, x + cw - 5, y + 2, 2, 2, t->ink);                     /* (a condition: a dot top right) */
             if (s->len > 1) held_to = i + s->len - 1;
         }
-        if (inside && fl_step_locked(s)) g_fill(c, x + cw - 6, y + h - 4, 3, 2, t->accent);   /* (locks) */
+        if (inside && fl_step_tagged(s)) g_fill(c, x + cw - 6, y + h - 4, 3, 2, t->accent);   /* (locks) */
         if (i == u->cursor && (!beat || u->shift)) g_fill(c, x + 1, y + h + 2, cw - 2, 2, t->accent);
         if (i % 4 == 0) g_fill(c, x + 1, y - 3, cw * 4 - 2, 1, t->line);   /* (the beats) */
     }
@@ -930,12 +1066,15 @@ static void draw_perform(FlUi *u)
     GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     int k;
-    g_pix5(c, 4, CHAIN_Y, "HOLD A BLACK KEY. SHIFT + KEY: LATCH", t->mid, 1);
+    g_pix5(c, 4, CHAIN_Y, "HOLD; SHIFT+KEY LATCH; +WHITE N: 1 IN N", t->mid, 1);
     for (k = 0; k < FL_PERF_N; k++) {   /* as the keys sit: 3 2 | 3 2 */
         const int x = 4 + (k % 5) * 47, y = CHAIN_Y + 12 + (k / 5) * 24, on = u->proj.perf >> k & 1u, latched = u->perf_latch >> k & 1u;
         g_rrect(c, x, y, 43, 20, 3, on ? t->accent : t->surf);
         if (latched) g_rrect_frame(c, x, y, 43, 20, 3, t->text, on ? t->accent : t->surf);
-        g_pix5(c, x + (43 - g_pix5_w(fl_perf_name(k), 1)) / 2, y + 7, fl_perf_name(k), on ? t->ink : t->text, 1);
+        char nm[16];
+        if (u->proj.perf_every[k] > 1) snprintf(nm, sizeof nm, "%.4s/%d", fl_perf_name(k), u->proj.perf_every[k]);
+        else snprintf(nm, sizeof nm, "%s", fl_perf_name(k));
+        g_pix5(c, x + (43 - g_pix5_w(nm, 1)) / 2, y + 7, nm, on ? t->ink : t->text, 1);
     }
 }
 
@@ -990,6 +1129,11 @@ static void draw_cards(FlUi *u)
         uint32_t face = t->surf;
         if (u->home_held) {
             if (k == 0) { snprintf(name, sizeof name, "TEMPO"); snprintf(val, sizeof val, "%d", u->proj.bpm); }
+        } else if (u->view == FL_VIEW_STEP && u->keys_down > 0 && u->step_page == 1 && !u->shift) {   /* a step's velocity, nudge */
+            const FlStep *s = &pc(u)->step[held_beat >= 0 ? held_beat : u->cursor];
+            if (k == 0) { snprintf(name, sizeof name, "VELOCITY"); snprintf(val, sizeof val, "%s", VEL_NAME[fl_step_vel(s)]); }
+            else if (k == 1) { snprintf(name, sizeof name, "NUDGE"); if (fl_step_nudge(s)) snprintf(val, sizeof val, "%+d/6", fl_step_nudge(s)); else snprintf(val, sizeof val, "0"); }
+            if (k < 2 && s->ex) face = k_mix(t->surf, t->accent, 30);
         } else if (u->view == FL_VIEW_STEP && (u->shift || held_beat >= 0)) {   /* a step's locks */
             const FlStep *s = &pc(u)->step[held_beat >= 0 ? held_beat : u->cursor];
             snprintf(name, sizeof name, "%s", lock_name(u, k));
@@ -1007,7 +1151,8 @@ static void draw_cards(FlUi *u)
             fl_src_param_text(l, pc(u), k, val, sizeof val);
         } else if (x && k < fl_xf_param_count(x)) {
             snprintf(name, sizeof name, "%s", fl_xf_param_name(x, k));
-            fl_xf_param_text(x, k, val, sizeof val);
+            if (x->kind == FK_MOTION && k == 0) snprintf(val, sizeof val, "%s", lock_name(u, x->p[0]));   /* (the macro's own name) */
+            else fl_xf_param_text(x, k, val, sizeof val);
         }
         g_rrect(c, cx, CARD_Y, w, CARD_H, 4, name[0] ? face : k_mix(t->bg, t->surf, 40));
         if (name[0]) {

@@ -80,6 +80,13 @@ int fl_palindrome(FPool *p, int kid) { return fl_last_of(p, 2, fl_rev(p, kid), k
 int fl_add(FPool *p, int kid, int n) { return fl_unary(p, FP_ADD, kid, fr_int(1), n, 0, 0); }
 int fl_swing(FPool *p, int kid, FRat swing, int n) { return n < 1 ? -1 : fl_unary(p, FP_SWING, kid, swing, n, 0, 0); }
 int fl_undegrade(FPool *p, int kid, FRat amount) { return fl_unary(p, FP_DEGRADE, kid, amount, 0, 1, 0); }
+int fl_arp(FPool *p, int kid, int indices)
+{
+    int k[2];
+    if (kid < 0 || indices < 0) return -1;
+    k[0] = kid; k[1] = indices;
+    return fl_list(p, FP_ARP, k, NULL, 2);
+}
 int fl_chunk(FPool *p, int n, int transformed, int plain)
 {
     int k[2] = {transformed, plain}, i = fl_list(p, FP_CHUNK, k, NULL, 2);
@@ -380,12 +387,17 @@ static int q_swing(const FPool *p, const FNode *n, FSpan s, FArena *a)
 {
     const FRat w = fr_make(1, n->i0), half = fr_mul(w, fr_make(1, 2)), sh = fr_mul(fr_mul(n->r, fr_make(1, 2)), w);
     const int kid = p->kids[n->kid0];
-    int64_t k = fr_floor_i(fr_div(s.b, w)) - 1, ke = fr_floor_i(fr_div(s.e, w)) + 1;
-    for (; k <= ke; k++) {
-        const FRat k0 = fr_mul(fr_int(k), w);
+    const int64_t k0 = fr_floor_i(fr_div(s.b, w)) - 1, ke = fr_floor_i(fr_div(s.e, w)) + 1;
+    int64_t k;
+    for (k = k0; k <= ke; k++) {   /* the first halves, then the second (as Strudel's stack gives them: the order arp picks in) */
+        const FRat b = fr_mul(fr_int(k), w);
         FSpan part;
-        if (sect(span(k0, fr_add(k0, half)), s, &part)) { if (fl_query(p, kid, part, a) < 0) return -1; }
-        if (sect(span(fr_add(fr_add(k0, half), sh), fr_add(fr_add(k0, w), sh)), s, &part)) {
+        if (sect(span(b, fr_add(b, half)), s, &part)) { if (fl_query(p, kid, part, a) < 0) return -1; }
+    }
+    for (k = k0; k <= ke; k++) {
+        const FRat b = fr_mul(fr_int(k), w);
+        FSpan part;
+        if (sect(span(fr_add(fr_add(b, half), sh), fr_add(fr_add(b, w), sh)), s, &part)) {
             const int from = a->n;
             if (fl_query(p, kid, span_add(part, fr_sub(fr_int(0), sh)), a) < 0) return -1;
             haps_add(a, from, sh);
@@ -408,6 +420,39 @@ static int q_chunk(const FPool *p, const FNode *n, FSpan s, FArena *a)
         if (fl_query(p, p->kids[n->kid0 + (k == on ? 0 : 1)], part, a) < 0) return -1;
     }
     return 0;
+}
+
+static int congruent(const FHap *x, const FHap *y)
+{
+    if (!x->has_whole || !y->has_whole) return !x->has_whole && !y->has_whole;
+    return fr_eq(x->whole.b, y->whole.b) && fr_eq(x->whole.e, y->whole.e);
+}
+
+/* arp = arpWith(haps => indices.fmap(i => haps[i mod n])): pat.collect() (the events with the same whole, a group, in the
+ * order queried; the group's part its first's), each group's indices queried over that part, each index an event with the
+ * index's whole and part and the picked event's value (innerJoin) */
+static int q_arp(const FPool *p, const FNode *n, FSpan s, FArena *a)
+{
+    const int from = a->n;
+    int mid, i, j, k;
+    if (fl_query(p, p->kids[n->kid0], s, a) < 0) return -1;
+    mid = a->n;
+    for (i = from; i < mid; i++) {
+        int first = 1, cnt = 0, q0, q1;
+        for (j = from; j < i && first; j++) if (congruent(&a->h[j], &a->h[i])) first = 0;
+        if (!first) continue;   /* (in an earlier one's group) */
+        for (j = i; j < mid; j++) if (congruent(&a->h[j], &a->h[i])) cnt++;
+        q0 = a->n;
+        if (fl_query(p, p->kids[n->kid0 + 1], a->h[i].part, a) < 0) return -1;
+        q1 = a->n;
+        for (k = q0; k < q1; k++) {
+            const int vn = a->h[k].v.n;
+            int pick = ((vn % cnt) + cnt) % cnt, c = 0;   /* (32-bit: the FM-1's compiler and a 64-bit op beside a 16-bit load: build.sh) */
+            for (j = i; j < mid; j++) if (congruent(&a->h[j], &a->h[i]) && c++ == pick) break;
+            a->h[k].v = a->h[j].v;
+        }
+    }
+    return settle(a, from, mid);
 }
 
 int fl_query(const FPool *p, int node, FSpan s, FArena *a)
@@ -456,6 +501,7 @@ int fl_query(const FPool *p, int node, FSpan s, FArena *a)
         break; }
     case FP_SWING: if (q_swing(p, n, s, a) < 0) return -1; break;
     case FP_CHUNK: if (split(p, n, s, a, q_chunk) < 0) return -1; break;
+    case FP_ARP: if (q_arp(p, n, s, a) < 0) return -1; break;
     default: break;
     }
     return a->overflow ? -1 : a->n - from;

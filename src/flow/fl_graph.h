@@ -31,10 +31,12 @@ typedef enum {
     FK_PAD, FK_BEAT,        /* a line's kind (its instrument's: a drum kit plays a Beat) */
     FK_FAST, FK_SLOW, FK_REV, FK_PALIN, FK_PLY, FK_DEGRADE, FK_EUCLID, FK_LATE, FK_EVERY,   /* transforms */
     FK_SWING, FK_OFF, FK_ITER, FK_CHUNK, FK_SOMETIMES,
+    FK_ARP,                 /* .arp("{0 1 2}%16"): a chord's notes one at a time */
+    FK_MOTION,              /* not a transform of the notes: a slow movement of one of the instrument's four macros */
     FK_COUNT
 } FlKind;
 #define FK_FIRST_XF FK_FAST
-#define FK_LAST_XF FK_SOMETIMES
+#define FK_LAST_XF FK_MOTION
 
 /* a step condition: which of the piece's turns it plays on (mini-notation's < >: 2:4 is "<~ d ~ ~>"); 0 always */
 #define FL_CONDS 17
@@ -52,7 +54,15 @@ typedef struct {
     uint8_t cond;           /* 0..FL_CONDS-1 */
     int8_t chord[FL_CHORD]; /* more degrees sounding with it ("[d,c,e]"), FL_NO_NOTE none */
     uint8_t lk[FL_LOCKS];   /* locked values, 0..200 across the parameter's range; FL_LOCK_NONE: the instrument's own */
+    uint8_t ex;             /* bits 0-1 the velocity (FL_VEL_*), bits 2-4 the nudge (signed, -3..3: 1/96 of a cycle each) */
 } FlStep;
+enum { FL_VEL_NORMAL, FL_VEL_ACCENT, FL_VEL_SOFT, FL_VELS };
+int fl_step_vel(const FlStep *s);          /* FL_VEL_* */
+int fl_step_nudge(const FlStep *s);        /* -3..3 */
+void fl_step_set_vel(FlStep *s, int v);
+void fl_step_set_nudge(FlStep *s, int n);
+int fl_vel_value(int v);                   /* the MIDI velocity of FL_VEL_* */
+#define FL_NUDGE_DIV 96     /* a nudge unit: this many to the cycle (a 16th is 6) */
 
 typedef struct {
     uint8_t len;            /* steps, 1..16: squeezed into its cycle */
@@ -85,6 +95,7 @@ typedef struct {
     uint8_t hold[FL_LINES]; /* a line holding one piece (looped) instead of its chain; FL_HOLD_NONE: its chain */
     FlScene scene[FL_SCENES];
     uint16_t perf;          /* the perform transforms held (bit FX_*), in key order */
+    uint8_t perf_every[FL_PERF_N];   /* each one's: only the first of every n cycles (firstOf); 0, 1: every cycle */
     uint8_t perf_lines;     /* the lines they act on */
     uint16_t bpm;           /* one cycle is one bar of four beats: cps = bpm / 240 */
 } FlProject;
@@ -124,8 +135,14 @@ void fl_src_param_delta(FlLine *l, FlPiece *pc, int i, int d);
 
 /* a piece as mini-notation (what fl_mini parses); flags gets FL_MINI_DRUMS for a Beat. Returns its length. */
 int fl_piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, int *flags);
-int fl_piece_locked(const FlLine *l, const FlPiece *pc);   /* any step locks something */
-int fl_step_locked(const FlStep *s);
+int fl_piece_locked(const FlLine *l, const FlPiece *pc);   /* any step has what is read at its note (locks, velocity, nudge) */
+int fl_step_locked(const FlStep *s);                       /* the step locks something */
+int fl_step_tagged(const FlStep *s);                       /* locks, or a velocity or a nudge of its own */
+
+/* motion: a line's FK_MOTION transforms at cycle position pos, as each macro's offset (-100..100 % of its range;
+ * FL_MOD_NONE untouched); returns 0 when none moves */
+#define FL_MOD_NONE (-128)
+int fl_line_motion(const FlLine *l, double pos, int8_t mod[FL_LOCKS]);
 /* a line's code. FL_CODE_STRUDEL: as Strudel's REPL reads it (n(cat("..", ..)).scale(..).fast(2)); FL_CODE_TEST: the
  * values alone (cat(mini(".."), ..).fast(2): scale degrees or drum names), for the differential test. Returns its length. */
 enum { FL_CODE_STRUDEL, FL_CODE_TEST };

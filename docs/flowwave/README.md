@@ -100,13 +100,21 @@ fewer overlapping notes.
   a hat line on the drum kit, or a bass and a counter-line on one synth. A line's kind follows its instrument: a drum
   kit plays a BEAT (drum lanes), a synth plays a PAD (scale degrees).
 - **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
-- **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length, chance, a condition and four locks.
+- **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length, chance, a condition, four locks, a
+  velocity (NORM, ACC 127, SOFT 60) and a nudge (±3/6 of a 16th). BEAT steps have the locks, velocity and nudge.
 - **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle. A line can instead
   hold one piece, looping it.
 - **Transforms:** up to 6 per line, applied to the whole chain: FAST SLOW REV PALIN PLY DEGRADE EUCLID LATE EVERY SWING
-  OFF ITER CHUNK SOMETIMES.
+  OFF ITER CHUNK SOMETIMES ARP, and MOTION.
+- **ARP** is Strudel's `arp`: notes that start and end together (a chord, or drums struck together) play one at a time,
+  in the ORDER given (UP DOWN UP-DN CONV), at a RATE of 4 to 32 a cycle: `.arp("{0 1 2}%16")`.
+- **MOTION** moves one of the instrument's four macros (MOVES: shown by its name, e.g. CUT) around its own value, or the
+  step's lock: SHAPE (SINE TRI SAW RAMP SQUARE RANDOM), BARS (1/4 to 16 cycles a turn) and DEPTH (±100 % of the range).
+  It is sent every 5 ms under a held synth note, and at each hit on a kit. It has no Strudel of its own (the macros are
+  Fune's), so the code view shows it as a comment.
 - **Scenes:** 8 snapshots of which lines are muted and which hold a piece. Recalled at the next bar.
-- **Perform:** transforms held on the black keys over the lines picked. Each lands at the next 16th.
+- **Perform:** transforms held on the black keys over the lines picked. Each lands at the next 16th. One can be latched
+  to play on the first of every n cycles (`.firstOf(n, x => x.rev())`).
 
 A line compiles to Strudel code, and the code view shows it as it plays, including holds and perform transforms. For
 example: `n(cat("<~ [0,2,4]*2 ~ ~> ~@3 2", "7 ~ 4")).scale("C2:major").swingBy(1/3, 8)`.
@@ -119,7 +127,8 @@ chances, ratchets, locked pieces and every transform.
 **Locks** are per-step values for the instrument's four macros (for example CUT RES DTN DRV on an analog synth; a kit's
 TUNE DCAY CRSH HUMN for the lane struck). They take hold when the step's note starts and last until the next note on
 that instrument. Locks are read live, so a change is heard at the next note. A locked piece is written out step by step in
-the code (no `[...]*4` shortening), so each event can be traced to its step.
+the code (no `[...]*4` shortening), so each event can be traced to its step. Velocity and nudge are read the same way
+(not in the code: like locks, they are flowwave's own).
 
 ## Controls (Flow)
 
@@ -136,6 +145,7 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | OCT- / OCT+ | a PAD's octave |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
+| HOME held + any key | tap tempo (from the second tap; a 2 s pause starts again) |
 | SOUND, ENV, LFO, FX, EDIT, GLO, ARP | Fune's page for the line's instrument. HOME or SEQ comes back to Flow |
 
 **STEP, on a PAD line:**
@@ -148,17 +158,20 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | pair 2 | the step's sixteenth within its beat, in binary | |
 | white | the step's note, as scale degrees 0–15 (lit). Its note again makes a rest | a chord note in or out (lit at half) |
 | K1..K4, a key held | COND, RATCHET, LENGTH, CHANCE of the selected step | (SHIFT held) the step's four locks |
+| SELECT, a key held | the step's other page: VELOCITY, NUDGE on K1, K2 (again: back) | |
+| SHIFT + pair 2's first | | a piece made up: each press another variation (the steps' locks stay) |
 
 **STEP, on a BEAT line:** trio 1 works as on a PAD. Pair 1, trio 2 and pair 2 pick the lane (BD SD CH OH CP LT HT);
 SHIFT + the last of them picks RIM, and SHIFT + the third of trio 2 clears the lane. The white keys are the 16 steps:
-lit when on, and the playing step flips. Hold a step and turn K1..K4 to lock it.
+lit when on, and the playing step flips. Hold a step and turn K1..K4 to lock it; turn SELECT for its VELOCITY and NUDGE.
+SHIFT + pair 2's first key makes up a rhythm for the lane in hand (a Euclidean one, sized for the drum).
 
 **ARRANGE:**
 
 | Keys | Do | With SHIFT |
 | --- | --- | --- |
 | white 1–8 | pieces A–H: written at the chain's cursor, which then moves on | recall scene 1–8 (at the next bar) |
-| white 9–16 | lines 1–8 | store scene 1–8 |
+| white 9–16 | lines 1–8. Hold one and press another: the held line copied onto it | store scene 1–8 |
 | trio 1 | cursor <, cursor >, delete the entry | |
 | pair 1 | repeat the entry after itself, clear the chain (to the piece in hand) | |
 | trio 2 | mute, instrument <, instrument > | |
@@ -166,8 +179,9 @@ lit when on, and the playing step flips. Hold a step and turn K1..K4 to lock it.
 
 **PERFORM:** each of the first ten black keys turns on a transform while it's held: FAST HALF REV | PLY2 PLY4 | THIN
 ECHO NUDGE | ITER SWING. SHIFT + the key latches it on until it's pressed again with SHIFT. White 1–8 pick the lines the
-transforms act on (all at first), and white 9–16 mute lines 1–8. Changes land at the next 16th. Leaving PERFORM turns
-every transform off.
+transforms act on (all at first), and white 9–16 mute lines 1–8. Changes land at the next 16th. Holding a transform's key
+and pressing white n latches it on the first of every n cycles (white 1: every cycle); the key then reads e.g. REV/4.
+Leaving PERFORM turns every transform off.
 
 **KEYS:** the white keys play the line's instrument live: scale degrees 0–15 on a PAD, the lanes on a BEAT. Pair 1 moves
 the keys down or up an octave of the scale. The third key of trio 1 arms recording. Recording only happens while

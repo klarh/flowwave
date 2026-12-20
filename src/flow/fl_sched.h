@@ -31,12 +31,15 @@
 #define FL_GRID 1920        /* the query grid: a cycle in 1920ths (spans tile time; events keep their exact times) */
 
 typedef void (*FlNoteFn)(void *ctx, int track, int note, int vel, int on);
-/* before a start: the step's locks (FL_LOCKS values, FL_LOCK_NONE unset), or NULL: none (the instrument's own values back) */
-typedef void (*FlLockFn)(void *ctx, int track, int note, int drum, const uint8_t *lk);
+/* before a start: the step's locks (FL_LOCKS values, FL_LOCK_NONE unset), or NULL: none (the instrument's own values back);
+ * mod: the line's motion (FL_MOD_NONE untouched), or NULL. Also called again while a synth note sounds, as motion moves. */
+typedef void (*FlLockFn)(void *ctx, int track, int note, int drum, const uint8_t *lk, const int8_t *mod);
 #define FL_HELD 0xFFFFFFFFu  /* a start's len: held until its end is sent (a key played live) */
 
+#define FL_LINE_NONE 0xFF  /* an event's line: none (a key played live) */
 typedef struct { uint64_t frame; uint32_t len; int16_t note; uint8_t track, vel, on, drum, line, tag; } FlEv;   /* len: frames (a start) */
-typedef struct { double t; float len; int16_t note; uint8_t track, vel, drum, line, tag; } FlAhead;   /* t, len in cycles; track: the instrument */
+typedef struct { double t; float len; int16_t note; uint8_t track, vel, drum, line, tag; int8_t nud; } FlAhead;   /* t, len in cycles; track:
+                                                                                  * the instrument; nud: the step's nudge (FL_NUDGE_DIV ths) */
 
 typedef struct {
     FlProgram prog[2];
@@ -65,6 +68,8 @@ typedef struct {
     uint16_t base_bpm;
     FlEv ev[FL_QUEUE];
     int nev;
+    struct { uint8_t line, tag; int16_t note; } last[FL_INSTR];   /* each instrument's last start (its motion, moving on) */
+    uint32_t mod_frames;               /* frames since motion was last sent */
     uint8_t held[FL_INSTR][128];      /* synth notes sounding (a count each: Fune plays one voice a pitch, its end sent at 0) */
     uint64_t firing;                   /* the frame of the note being sent (for the note callback: MIDI out, tests) */
     volatile int32_t shown_q;          /* for the UI: the position in grid units (one 32-bit store: never torn), -1 stopped */

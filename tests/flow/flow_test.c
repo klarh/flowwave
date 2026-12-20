@@ -126,14 +126,17 @@ static void test_short_text(void)
 
 /* ---- the scheduler ---- */
 
-typedef struct { int n_on[FL_INSTR], n_off[FL_INSTR]; uint64_t first_on[FL_INSTR]; uint64_t *frame; int notes[64]; int nn; } Count;
+typedef struct { int n_on[FL_INSTR], n_off[FL_INSTR]; uint64_t first_on[FL_INSTR]; uint64_t *frame; int notes[64], vels[64]; uint64_t at[64]; int nn; } Count;
 static FlSched sch;
 static void count_note(void *ctx, int t, int note, int vel, int on)
 {
     Count *c = ctx;
     const uint64_t now_frame = sch.firing;
-    (void)vel;
-    if (on) { if (!c->n_on[t]) c->first_on[t] = now_frame; c->n_on[t]++; if (t == 1 && c->nn < 64) c->notes[c->nn++] = note; }
+    if (on) {
+        if (!c->n_on[t]) c->first_on[t] = now_frame;
+        c->n_on[t]++;
+        if (t == 1 && c->nn < 64) { c->vels[c->nn] = vel; c->at[c->nn] = now_frame; c->notes[c->nn++] = note; }
+    }
     else c->n_off[t]++;
 }
 static void render(void *ctx, uint32_t off, uint32_t n) { (void)ctx; (void)off; (void)n; }
@@ -211,10 +214,13 @@ static void test_code(void)
 
 /* the newer paths: a perform change at the next 16th, a step's locks at its note, keys played while stopped */
 static const uint8_t *seen_lk; static int seen_lk_n, seen_lk_calls;
-static void count_locks(void *ctx, int t, int note, int drum, const uint8_t *lk)
+static int8_t seen_mod[4];
+static int seen_mod_n;
+static void count_locks(void *ctx, int t, int note, int drum, const uint8_t *lk, const int8_t *mod)
 {
     (void)ctx; (void)note; (void)drum;
     if (t == 1) { seen_lk_calls++; if (lk) { seen_lk = lk; seen_lk_n++; } }
+    if (mod) { memcpy(seen_mod, mod, sizeof seen_mod); seen_mod_n++; }
 }
 
 static void test_sched_more(void)
@@ -255,10 +261,48 @@ static void test_sched_more(void)
     CHECK(c.n_off[1] == 1, "preview: %d offs after its time", c.n_off[1]);
 }
 
+/* a step's velocity and nudge, a line's motion, a perform transform every n cycles */
+static void test_extras(void)
+{
+    Count c;
+    char b[512];
+    memset(&c, 0, sizeof c);
+    fl_project_demo(&proj);   /* (the bass: steps 0 4 8 12) */
+    fl_step_set_vel(&proj.line[1].piece[0].step[4], FL_VEL_ACCENT);
+    fl_step_set_nudge(&proj.line[1].piece[0].step[8], 3);
+    fl_step_set_vel(&proj.line[1].piece[0].step[12], FL_VEL_SOFT);
+    fl_step_set_nudge(&proj.line[1].piece[0].step[12], -2);
+    CHECK(fl_step_nudge(&proj.line[1].piece[0].step[12]) == -2 && fl_step_vel(&proj.line[1].piece[0].step[12]) == FL_VEL_SOFT, "ex packs");
+    fl_xf_init(&proj.line[1].xf[0], FK_MOTION);   /* K1, a square over 1 cycle, all the way */
+    proj.line[1].xf[0].p[1] = 4; proj.line[1].xf[0].p[2] = 2; proj.line[1].xf[0].p[3] = 20;
+    proj.line[1].nxf = 1;
+    fl_sched_init(&sch, 48000, count_note, &c);
+    sch.locks = count_locks;
+    seen_mod_n = 0;
+    CHECK(fl_sched_publish(&sch, &proj, NULL) == 0, "compile");
+    sch.playing = 1;
+    run(&sch, 24000);
+    CHECK(seen_mod_n > 0 && seen_mod[0] == 100 && seen_mod[1] == FL_MOD_NONE, "motion, first half: %d calls, K1 %d", seen_mod_n, seen_mod[0]);
+    run(&sch, 96000 - 500 - 24000);
+    CHECK(seen_mod[0] == -100, "motion, second half: K1 %d", seen_mod[0]);
+    CHECK(c.nn == 4 && c.vels[0] == 100 && c.vels[1] == 127 && c.vels[2] == 100 && c.vels[3] == 60,
+          "velocities %d %d %d %d, want 100 127 100 60", c.vels[0], c.vels[1], c.vels[2], c.vels[3]);
+    CHECK(c.nn == 4 && c.at[2] >= 48000 + 3000 && c.at[2] < 48000 + 3000 + 32, "nudged +3/96: at %llu, want 51000", (unsigned long long)c.at[2]);
+    CHECK(c.nn == 4 && c.at[3] >= 72000 - 2000 && c.at[3] < 72000 - 2000 + 32, "nudged -2/96: at %llu, want 70000", (unsigned long long)c.at[3]);
+    proj.perf = 1u << FX_REV; proj.perf_lines = 0xFF; proj.perf_every[FX_REV] = 4;
+    proj.line[1].nxf = 0;
+    fl_project_line_code(&proj, 1, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, ".firstOf(4, x => x.rev())") != NULL, "every 4: %s", b);
+    fl_xf_init(&proj.line[1].xf[0], FK_ARP); proj.line[1].nxf = 1;
+    fl_project_line_code(&proj, 1, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, ".arp(\"{0 1 2}%16\")") != NULL, "arp: %s", b);
+}
+
 int main(void)
 {
     test_code();
     test_sched_more();
+    test_extras();
     test_short_text();
     test_sched();
     printf(fails ? "flow_test: %d failed\n" : "flow_test: ok\n", fails);

@@ -87,6 +87,33 @@ int fl_mini_atom(const char *a, int len, int flags, FVal *v)
 }
 
 static int stack(Mini *m, char close, int alternate);
+static int sequence(Mini *m, char close, int alternate, uint32_t *wsum);
+
+/* "{a b c, d e}%n": each sequence at n steps a cycle (n: the first's steps when not given; Strudel's polymeter) */
+static int polymeter(Mini *m)
+{
+    int kids[16], n = 0, k;
+    uint32_t w[16];
+    FRat steps;
+    for (;;) {
+        int s;
+        if (n >= 16) return fail(m, m->s);
+        if ((s = sequence(m, '}', 0, &w[n])) < 0) return -1;
+        kids[n++] = s;
+        if (*m->s == ',') { m->s++; continue; }
+        break;
+    }
+    if (*m->s != '}') return fail(m, m->s);
+    m->s++;
+    steps = fr_int(w[0]);
+    if (*m->s == '%') { m->s++; if (number(m, &steps) < 0 || steps.n <= 0) return fail(m, m->s); }
+    for (k = 0; k < n; k++) {
+        if (!w[k]) continue;
+        if (!fr_eq(steps, fr_int(w[k]))) kids[k] = fl_fast(m->p, kids[k], fr_div(steps, fr_int(w[k])));
+        if (kids[k] < 0) return -1;
+    }
+    return n == 1 ? kids[0] : fl_list(m->p, FP_STACK, kids, NULL, n);
+}
 
 static int term(Mini *m)
 {
@@ -94,6 +121,7 @@ static int term(Mini *m)
     if (*m->s == '~') { m->s++; return fl_silence(m->p); }
     if (*m->s == '[') { int r; m->s++; r = stack(m, ']', 0); if (r < 0) return -1; if (*m->s != ']') return fail(m, m->s); m->s++; return r; }
     if (*m->s == '<') { int r; m->s++; r = stack(m, '>', 1); if (r < 0) return -1; if (*m->s != '>') return fail(m, m->s); m->s++; return r; }
+    if (*m->s == '{') { m->s++; return polymeter(m); }
     while (is_atom_char(*m->s)) m->s++;
     if (m->s == at) return fail(m, at);
     {
@@ -149,9 +177,9 @@ static int step(Mini *m, uint16_t *weight, int *reps)
 }
 
 /* a sequence up to ',' or the close: SEQ with weights, or (alternate) CAT */
-static int sequence(Mini *m, char close, int alternate)
+static int sequence(Mini *m, char close, int alternate, uint32_t *wsum)
 {
-    int kids[MAX_STEPS], n = 0;
+    int kids[MAX_STEPS], n = 0, k;
     uint16_t w[MAX_STEPS];
     for (;;) {
         ws(m);
@@ -172,6 +200,7 @@ static int sequence(Mini *m, char close, int alternate)
             }
         }
     }
+    if (wsum) { *wsum = 0; for (k = 0; k < n; k++) *wsum += w[k]; }
     if (n == 0) return fl_silence(m->p);
     if (n == 1 && w[0] == 1) return kids[0];
     return fl_list(m->p, alternate ? FP_CAT : FP_SEQ, kids, alternate ? NULL : w, n);
@@ -181,7 +210,7 @@ static int stack(Mini *m, char close, int alternate)
 {
     int kids[16], n = 0;
     for (;;) {
-        int s = sequence(m, close, alternate);
+        int s = sequence(m, close, alternate, NULL);
         if (s < 0) return -1;
         if (n >= 16) return fail(m, m->s);
         kids[n++] = s;

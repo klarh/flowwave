@@ -33,6 +33,7 @@ static void random_line(FlLine *l)
             s->chord[1] = (int8_t)(rnd(3) || s->chord[0] == FL_NO_NOTE ? FL_NO_NOTE : rnd(9) - 2);
             if (!rnd(10)) s->lk[rnd(FL_LOCKS)] = (uint8_t)rnd(201);   /* (a locked piece: written out step by step) */
             s->chance = (uint8_t)(rnd(6) ? 0 : 1 + rnd(3));
+            if (!rnd(8)) s->ex = (uint8_t)rnd(32);   /* (a velocity, a nudge: written out step by step too) */
         }
         for (ln = 0; ln < FL_LANES; ln++) pc->lane[ln] = rnd(3) ? 0 : (uint16_t)rnd(65536);
     }
