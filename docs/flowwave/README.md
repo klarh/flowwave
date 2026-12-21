@@ -156,6 +156,7 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | HOME held + K1 | tempo |
 | HOME held + any key | tap tempo (from the second tap; a 2 s pause starts again) |
 | SOUND, ENV, LFO, FX, EDIT, GLO, ARP | Fune's page for the line's instrument. HOME or SEQ comes back to Flow |
+| SAVE | Fune's SAVE screen: 6 song slots, each keeping the sounds and Flow's patterns. Closing it comes back to Flow |
 
 **STEP, on a PAD line:**
 
@@ -210,9 +211,66 @@ the keys down or up an octave of the scale. The third key of trio 1 arms recordi
 playing: each key is written into the piece playing at the nearest step, keys struck together become a chord, and a key
 held longer gives the step its length. Trio 1's first two keys pick the piece; SHIFT + the third key of trio 2 clears it.
 
+## Saving and exporting
+
+**On the device.** SAVE opens Fune's SAVE screen over Flow:
+- SAVE again opens the slot's menu, and a third SAVE does it.
+- PLAY on a used slot loads it. If the project changed since it was saved or loaded (the sounds or the patterns), it asks
+  first.
+- Each of the 6 song slots keeps two things:
+  - Fune's song file: the instruments' sounds, the tempo and the name.
+  - A flowwave project beside it: the lines, pieces, chains, transforms, scenes, song, holds and every-n. It is a `.flw`
+    file, `src/flow/fl_save.h`.
+- Not kept: the view, the cursors, the line and piece in hand, the perform transforms held.
+- While a pattern plays, a save waits for the stop (`SAVES WHEN PLAY STOPS`), because a flash erase silences the audio.
+  Loading is refused while playing.
+- At power-on the slot saved last is loaded, its patterns too (HOME held at power-on skips it, as in Fune).
+
+**Where it's kept.**
+- On the FM-1: `platforms/fm1hw/fm1_flowstore.c`.
+  - Flash `[0x097000, 0x0D3000)`, which was Fune's outside-plugin region. flowwave builds without outside plugins.
+  - Each slot is an A/B pair of 20 KB copies. A write erases the older copy, programs the file, writes the commit record
+    last and reads the copy back, so a power cut leaves the old project or the new one.
+  - `tests/flow/flowstore_test.c` cuts the power at 120 points of a write on a pretend flash.
+  - The first save erases whatever that flash held before (Felucca's store, a plugin image).
+- In the simulator: `<data>/flow/song1.flw .. song6.flw` beside Fune's `<data>/songs`.
+- Sizes: an empty project is 116 bytes; every step of every piece filled and locked is 14.1 KB; the most the format can
+  write is `FL_SAVE_MAX`, 15.2 KB.
+
+**To and from a computer** (USB console; `fm1_slots.py`):
+
+```
+.venv/bin/python platforms/fm1hw/fm1_slots.py list                  # the song slots, and the patterns beside them
+.venv/bin/python platforms/fm1hw/fm1_slots.py pull flow 1 song1.flw # slot 1's patterns (flow 0: the project now, unsaved)
+.venv/bin/python platforms/fm1hw/fm1_slots.py pull song 1 song1.fune  # its sounds
+.venv/bin/python platforms/fm1hw/fm1_slots.py push song1.flw 1      # back (stopped), then LOAD the slot on the device
+```
+
+**Exports** (`build/sim/flexport`, from a `.flw`):
+
+```
+build/sim/flexport strudel song1.flw song1.js        # one Strudel program: setcpm, then stack() of the lines
+build/sim/flexport midi song1.flw song1.mid [--bars N]   # a track a line; default: the song once, else the longest chain
+```
+
+- **Strudel:**
+  - Each line is its code as the code view shows it (song included), with a stand-in sound per instrument (`.s("sawtooth")`
+    ..., Strudel's default drum samples for a BEAT).
+  - Muted lines are commented out.
+  - Velocities, nudges, locks and MOTION are flowwave's own and not in the code.
+  - `tests/flow/export.sh` evaluates the exported programs of 60 random projects (songs among them) with Strudel 1.3.0's
+    core and mini-notation. Every line's notes over 6 bars match flowwave's own count.
+  - Not checked there: `.scale()` (Strudel's tonal package isn't installed), and the REPL's own reading of the program
+    (`setcpm`, the double-quoted strings).
+- **MIDI:**
+  - The scheduler's own output, run offline, one line at a time: velocities, nudges, conditions, chances, the song.
+  - PAD lines are on channels 1–4 (their instrument). BEAT lines are on channel 10 as General MIDI drums (BD 36, SD 38,
+    CH 42, OH 46, CP 39, LT 45, HT 50, RIM 37).
+  - The tempo is in the file.
+
 ## Status (2026-12-20)
 
 - The FM-1 package builds (`platforms/fm1hw/build.sh`).
 - Strudel parity: the corpus, the drums and 2000 random lines (chains, songs, every transform) match Strudel 1.3.0.
-- Not yet: saving projects, MIDI clock sync, flowwave's own identity (name, package ID, data folder: still Fune's
+- Saving: done (above). Not yet: MIDI clock sync, flowwave's own identity (name, package ID, data folder: still Fune's
   `kreisel`).

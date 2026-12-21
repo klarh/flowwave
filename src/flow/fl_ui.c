@@ -6,6 +6,7 @@
 #include "fl_ui.h"
 #include "kreisel_engine.h"
 #include "kreisel_save.h"
+#include "fl_save.h"
 
 #define W 240
 #define H 240
@@ -126,6 +127,72 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
 }
 
 const GCanvas *fl_ui_canvas(const FlUi *u) { return u->cv; }
+
+/* ---- SAVE: Fune's song slots keep the patterns too ---- */
+
+/* a project put in place (loaded): the UI's own state from the start, the line and piece in hand the first */
+static void loaded(FlUi *u)
+{
+    int i;
+    u->line = 0; u->node = 0; u->cursor = 0; u->arr = 0; u->song_cur = 0; u->scene = -1;
+    for (i = 0; i < FL_LINES; i++) { u->piece[i] = 0; u->lane[i] = 0; }
+    u->proj.perf = 0; u->perf_latch = 0; u->proj.song_start = 0;
+    u->view = FL_VIEW_STEP; u->step_page = 0; u->rec = 0;
+    if (u->app->bpm >= 40) u->proj.bpm = (uint16_t)u->app->bpm;   /* (Fune's song has it too: the two the same) */
+    if (u->sched) u->sched->bpm = u->proj.bpm;
+    kinds_follow(u);
+    fl_ui_publish(u);
+}
+
+static int comp_save(void *ctx, int slot)
+{
+    FlUi *u = (FlUi *)ctx;
+    return u->store && u->store->write ? u->store->write(u->store->ctx, slot, &u->proj) : -1;
+}
+void fl_ui_load_slot(FlUi *u, int slot)
+{
+    int rc;
+    if (!u->store || !u->store->read) return;
+    rc = u->store->read(u->store->ctx, slot, &u->proj);
+    if (rc == FL_STORE_NONE) { fl_project_init(&u->proj); say(u, "SONG %d: NO PATTERNS KEPT", slot + 1); }
+    else if (rc != 0) say(u, "SONG %d: PATTERNS DAMAGED", slot + 1);   /* (the ones in hand stay) */
+    else say(u, "SONG %d LOADED", slot + 1);
+    loaded(u);
+}
+static void comp_load(void *ctx, int slot) { fl_ui_load_slot((FlUi *)ctx, slot); }
+static void comp_erase(void *ctx, int slot) { FlUi *u = (FlUi *)ctx; if (u->store && u->store->erase) u->store->erase(u->store->ctx, slot); }
+static uint32_t comp_print(void *ctx) { return fl_save_print(&((FlUi *)ctx)->proj); }
+static int comp_busy(void *ctx) { const FlUi *u = (const FlUi *)ctx; return u->sched && (u->sched->playing || u->sched->running); }
+
+void fl_ui_set_store(FlUi *u, const FlStore *store)
+{
+    static KSaveCompanion c;
+    u->store = store;
+    c.save = comp_save; c.load = comp_load; c.erase = comp_erase; c.print = comp_print; c.busy = comp_busy; c.ctx = u;
+    k_save_companion(store ? &c : 0);
+}
+
+void fl_ui_tick(FlUi *u, uint32_t now_ms)
+{
+    const KBalloon *b = &u->app->balloon;
+    const uint32_t seen = b->in_ms * 31u + b->held_ms + (uint32_t)b->kind;
+    u->now_ms = now_ms;
+    if (seen != u->balloon_seen) {   /* what Fune's SAVE said, on Flow's screen too */
+        u->balloon_seen = seen;
+        switch (b->kind) {
+        case K_BALLOON_SAVED: say(u, "SAVED: SONG %d", u->app->song_from); break;
+        case K_BALLOON_SAVE_FAIL: say(u, "SAVE FAILED"); break;
+        case K_BALLOON_SAVE_WAIT: say(u, "SAVES WHEN PLAY STOPS"); break;
+        case K_BALLOON_STOP: say(u, "STOP PLAY FIRST"); break;
+        case K_BALLOON_ERASED: say(u, "SONG ERASED"); break;
+        default: break;
+        }
+    }
+    if (u->in_save && !u->app->save_open) {   /* Fune's SAVE closed: the screen Flow's again */
+        u->in_save = 0;
+        u->active = 1;
+    }
+}
 
 /* a transform turned to "-" goes when the focus leaves it */
 static void tidy(FlUi *u, int li)
@@ -790,6 +857,11 @@ static void tap(FlUi *u)
 
 int fl_ui_action(FlUi *u, const KAction *e)
 {
+    if (u->in_save) {   /* Fune's SAVE overlay: everything is its, until it closes */
+        if (u->app->save_open) return 0;
+        u->in_save = 0; u->active = 1;
+        if (e->type == K_ACT_HOME_UP) return 1;   /* (the HOME that closed it) */
+    }
     if (!u->active) {
         if (e->type == K_ACT_HOME_DOWN || (e->type == K_ACT_PAGE_GROUP_DOWN && e->a == K_GROUP_PATTERN)) {
             u->active = 1; u->swallow_home_up = e->type == K_ACT_HOME_DOWN;
@@ -867,6 +939,10 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_PLAY:
         if (u->sched) u->sched->playing = !u->sched->playing;
         return 1;
+    case K_ACT_SAVE:   /* Fune's SAVE overlay over Flow: the song slots (the sounds, and Flow's patterns beside them) */
+        if (!u->store) { say(u, "NOWHERE TO SAVE"); return 1; }
+        u->in_save = 1; u->active = 0;
+        return 0;
     case K_ACT_REC: view_set(u, u->view == FL_VIEW_KEYS ? FL_VIEW_STEP : FL_VIEW_KEYS); return 1;
     case K_ACT_OCTAVE_DELTA:
         if (ln(u)->kind == FK_PAD) { fl_src_param_delta(ln(u), pc(u), 1, e->a); fl_ui_publish(u); }
@@ -1336,7 +1412,8 @@ static void draw_buttons(FlUi *u)
     static const char *const lines[] = {
         "SEQ: STEP > ARRANGE > SONG", "SHIFT+SEQ: PERFORM.   REC: KEYS", "PLAY: START/STOP",
         "SELECT: ALONG THE LINE. ALGO: ITS KIND", "K1-K4: THE FOCUSED NODE'S VALUES", "PRESETS: THE SOUND.  OCT-/+: OCTAVE",
-        "HOME+K1: TEMPO.  HOME+ANY KEY: TAP", "SHIFT HELD: THE BLACK KEYS HERE", "SOUND ENV LFO FX EDIT: FUNE'S PAGES"};
+        "HOME+K1: TEMPO.  HOME+ANY KEY: TAP", "SHIFT HELD: THE BLACK KEYS HERE", "SOUND ENV LFO FX EDIT: FUNE'S PAGES",
+        "SAVE: SONG SLOTS (SOUNDS + PATTERNS)"};
     GCanvas *c = u->cv;
     const KTheme *t = &u->th;
     const int y0 = CHAIN_Y - 3;

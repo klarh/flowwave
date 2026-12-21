@@ -32,6 +32,11 @@
  *                            them (k_save_put: k_song_check / k_preset_check); refused while playing (fm1_slots.py push)
  *   songget                  the song as it is now (k_song_save: the RAM's, not a slot's) into the transfer buffer, as slotget says it:
  *                            ok bytes=N crc=0x... (zlib CRC-32); slotdata OFF reads it (the web app's link: platforms/web)
+ *   flows                    flowwave: each song slot's patterns (fm1_flowstore.c), f1..f6 their bytes or '-'
+ *   flowget N / flowdata OFF  slot N's patterns as a .flw (0: the project now, in RAM): ok bytes=N crc=0x..., then 64 bytes at
+ *                            OFF as hex, read from flash (or the project encoded again) each time: no buffer (fm1_slots.py pull flow)
+ *   flowput N LEN / flowin HEX / flowend CRC   a .flw into slot N's patterns: the older copy erased, the bytes (24 a line)
+ *                            programmed as they come, kept when the CRC-32 matches and it reads as a .flw; refused while playing
  *   act T A B [TRACK PAGE]   the core's action T (KActionType) with a and b, from the other screen, in that track and page (k_link_apply)
  *   seqput N / songdata HEX / seqload T   one track's sequence data (k_track_seq_save, "KRSQ", the link's): N bytes announced, the
  *                            bytes as hex, then they replace track T's (1..) notes, lanes, strengths, conditions, locks and hit timings in
@@ -167,6 +172,29 @@ static int con_num(const char **p, int32_t *out)        /* decimal (signed) or 0
 }
 static struct { uint8_t b[K_SAVE_BUF]; uint32_t len, n; uint8_t out; } up;   /* a file on its way in (songput, songdata, songload,
                                                  * slotput) or out (slotget, slotdata: out 1) */
+#if FLOWWAVE
+static struct { int src; uint32_t len, base; } fg;   /* flowget: what flowdata reads (src 0: the project now, re-encoded each time) */
+static struct { int on; uint32_t len, got; } fp;     /* flowput: a .flw on its way into flash */
+typedef struct { uint32_t off, n, at; uint8_t *out; } fg_win_t;
+static void fg_win(void *ctx, const uint8_t *b, uint32_t n)   /* the part of the file in [off, off + n) */
+{
+    fg_win_t *w = (fg_win_t *)ctx;
+    uint32_t i;
+    for (i = 0; i < n; i++, w->at++)
+        if (w->at >= w->off && w->at < w->off + w->n) w->out[w->at - w->off] = b[i];
+}
+static int fg_read(uint32_t off, uint8_t *b, uint32_t n)
+{
+    if (fg.src == 0) {
+        fg_win_t w = {off, n, 0, b};
+        FlSink k;
+        memset(&k, 0, sizeof k);
+        k.put = fg_win; k.ctx = &w;
+        return fl_save(&fl_ui.proj, &k) != fg.len;   /* (changed since flowget: refused) */
+    }
+    return ota_fread(fg.base + off, b, n) ? -1 : 0;
+}
+#endif
 static int con_hexdig(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 static int con_word(const char **p, const char *w)       /* match a whole word */
 {
@@ -809,6 +837,80 @@ static void con_exec(const char *p)
         con_puts(" crc=0x");
         con_hex(ks_crc32(up.b, up.n), 8);
         con_end();
+#if FLOWWAVE
+    } else if (con_word(&p, "flows")) {                 /* flows: each song slot's patterns, their bytes or '-' */
+        int i;
+        con_puts("ok");
+        for (i = 0; i < K_SONG_SLOTS; i++) {
+            con_puts(" f"); con_dec(i + 1); con_putc('=');
+            if (fs_current(i) >= 0) con_dec((int32_t)fs_cur[i].len); else con_putc('-');
+        }
+        con_end();
+    } else if (con_word(&p, "flowget")) {               /* flowget N: slot N's patterns (0: the project now, in RAM) out through flowdata */
+        uint32_t c = 0xFFFFFFFFu, off, n;
+        uint8_t b[64];
+        if (!con_num(&p, &a) || a < 0 || a > K_SONG_SLOTS || !fl_on) { con_err("flowget 0..6 (0: the project now)"); return; }
+        fg.src = (int)a; fg.len = 0;
+        if (a == 0) {
+            FlSink k;
+            memset(&k, 0, sizeof k);
+            fg.len = fl_save(&fl_ui.proj, &k);
+        } else {
+            if (fs_current((int)a - 1) < 0) { con_err("flowget empty"); return; }
+            fg.base = fs_base((int)a - 1, fs_cur[a - 1].copy) + FS_PAYLOAD;
+            fg.len = fs_cur[a - 1].len;
+        }
+        for (off = 0; off < fg.len; off += n) {   /* the whole file's CRC-32, as the computer will take it */
+            n = fg.len - off < sizeof b ? fg.len - off : (uint32_t)sizeof b;
+            if (fg_read(off, b, n)) { con_err("flowget read"); fg.len = 0; return; }
+            c = ks_crc32_add(c, b, n);
+        }
+        con_puts("ok"); con_kv("bytes", (int32_t)fg.len); con_puts(" crc=0x"); con_hex(~c, 8); con_end();
+    } else if (con_word(&p, "flowdata")) {              /* flowdata OFF: 64 bytes of what flowget names, as hex */
+        uint8_t b[64];
+        uint32_t k, n;
+        if (!fg.len || !con_num(&p, &a) || a < 0 || (uint32_t)a >= fg.len) { con_err("flowdata OFF (after flowget)"); return; }
+        n = fg.len - (uint32_t)a < 64u ? fg.len - (uint32_t)a : 64u;
+        if (fg_read((uint32_t)a, b, n)) { con_err("flowdata read"); return; }
+        con_puts("ok "); con_dec(a); con_putc(' ');
+        for (k = 0; k < n; k++) con_hex(b[k], 2);
+        con_end();
+    } else if (con_word(&p, "flowput")) {               /* flowput N LEN: a .flw of LEN bytes into slot N's patterns (flowin HEX..., flowend CRC) */
+        int rc;
+        if (!con_num(&p, &a) || a < 1 || a > K_SONG_SLOTS || !con_num(&p, &b) || b < 12 || (uint32_t)b > FL_SAVE_MAX) { con_err("flowput 1..6 LEN"); return; }
+        if (fl_on && (fl_sched.playing || fl_sched.running)) { con_err("flowput playing (stop first)"); return; }
+        input_seen = 1;
+        fp.on = 0;
+        if ((rc = fs_begin((int)a - 1)) != 0) { con_puts("err flowput erase "); con_dec(rc); con_end(); return; }
+        fp.on = 1; fp.len = (uint32_t)b; fp.got = 0;
+        con_puts("ok"); con_end();
+    } else if (con_word(&p, "flowin")) {                /* flowin HEX: the next bytes */
+        uint8_t v[32];
+        uint32_t n = 0;
+        if (!fp.on) { con_err("flowin (after flowput)"); return; }
+        while (*p == ' ') p++;
+        while (p[0] && p[1] && n < sizeof v && fp.got + n < fp.len) {
+            const int hi = con_hexdig(p[0]), lo = con_hexdig(p[1]);
+            if (hi < 0 || lo < 0) break;
+            v[n++] = (uint8_t)(hi << 4 | lo); p += 2;
+        }
+        if (!n) { con_err("flowin"); return; }
+        fs_put(&fs_sink, v, n);
+        fp.got += n;
+        con_puts("ok n="); con_dec((int32_t)fp.got); con_end();
+    } else if (con_word(&p, "flowend")) {               /* flowend CRC: kept, when all came, its CRC-32 is CRC and it reads as a .flw */
+        FlSource src;
+        int rc;
+        if (!fp.on || fp.got != fp.len || !con_num(&p, &b)) { con_err("flowend CRC (after all of flowput's bytes)"); return; }
+        fp.on = 0;
+        fs_flush(&fs_sink);
+        if (~fs_sink.crc != (uint32_t)b) { con_err("flowend crc"); return; }
+        fs_src_base = fs_base(fs_w.slot, fs_w.to);
+        src.get = fs_get; src.ctx = 0; src.len = fp.len;
+        if ((rc = fl_check(&src)) != 0) { con_puts("err flowend not a .flw "); con_dec(rc); con_end(); return; }
+        if ((rc = fs_commit()) != 0) { con_puts("err flowend write "); con_dec(rc); con_end(); return; }
+        con_puts("ok slot="); con_dec(fs_w.slot + 1); con_kv("bytes", (int32_t)fp.len); con_end();
+#endif
     } else if (con_word(&p, "act")) {                   /* act T A B [TRACK PAGE] */
         int32_t t, tr = app.track, pg = (int32_t)app.page;
         if (!con_num(&p, &t) || !con_num(&p, &a) || !con_num(&p, &b) || t < 0 || t >= (int32_t)K_ACT_COUNT) { con_err("act T A B [TRACK PAGE]"); return; }
@@ -1086,7 +1188,7 @@ static void con_exec(const char *p)
         con_ok();
     }
     else if (con_word(&p, "help") || con_word(&p, "?"))
-        con_puts("stat page track play key knob btn note save load slots slotget slotdata slotput songget seqput seqload act ev ping link songinfo songclear "
+        con_puts("stat page track play key knob btn note save load slots slotget slotdata slotput songget seqput seqload flows flowget flowdata flowput flowin flowend act ev ping link songinfo songclear "
                  "plugs plugput plugdata plugend plugoff plugon plugerase ledx prof usb crash memr uboot\r\n");
     else if (*p)
         con_err("? (help)");

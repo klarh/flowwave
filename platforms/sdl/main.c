@@ -194,6 +194,7 @@ int main(int argc,char **argv){
     }
     if(open_path)desk_open_file(&app,open_path);   /* over the session: the file asked for */
     if(!no_flow&&profile==k_profile_find("fm1")&&!flow_host_init(&app))fprintf(stderr,"flow: not started\n");   /* flowwave: the FM-1's screen is Flow's */
+    if(data_dir[0])flow_host_store(&app,data_dir);   /* (SAVE's slots: the patterns beside the sounds) */
     sdl_input_set(free_input?~0u:profile->input|(panel_name?K_IN_KNOBS|K_IN_KEYS:0));   /* a device is given the controls it has */
     if(page>0&&page<K_PAGE_COUNT)k_open_page(&app,(KPage)page);
     if(menu)k_dispatch(&app,(KAction){K_ACT_PAGE_MENU,0,0,0});

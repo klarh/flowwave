@@ -720,7 +720,14 @@ static uint8_t input_seen;                  /* something changed since the scree
 #endif
 #include "fm1_bootcheck.c"                      /* where it was started from: only M-VAVE's own bootloader, mapped at 0x4000 */
 #include "fm1_store.c"                          /* SAVE's songs and presets in flash (A/B sector pairs), ported from Felucca */
+#if FLOWWAVE
+#define PL_LO 0x000E0000u                       /* flowwave: no outside plugins (an empty region); their flash keeps Flow's patterns */
+#define PL_HI 0x000E0000u
+#endif
 #include "fm1_plugins.c"                        /* outside plugins: images in flash, run in place (kreisel_plugin_image.h) */
+#if FLOWWAVE
+#include "fm1_flowstore.c"                      /* Flow's patterns beside each song slot */
+#endif
 
 /* the main loop: every packet that came in (USB or TRS) to the core; any channel */
 static void act(KActionType t, int a, int b, uint32_t now);
@@ -1330,6 +1337,8 @@ static void app_main(void)
         fl_ui.lock = fl_lock;
         k_flow_hook = fl_hook;
         fl_on = 1;
+        fl_ui_set_store(&fl_ui, &FS_STORE);
+        if (app.song_from) fl_ui_load_slot(&fl_ui, app.song_from - 1);   /* (the song ks_boot loaded: its patterns) */
     }
 #endif
 #if KREISEL_FM1_AUDIO
@@ -1471,6 +1480,7 @@ static void app_main(void)
                     k_audio_take_peaks(&audio, &app, now, 0); }   /* (the tracks' meters: the header's has its own, above) */
 #endif
 #if FLOWWAVE
+                if (fl_on) fl_ui_tick(&fl_ui, now);
                 if (fl_on && fl_ui.active) busy = (uint32_t)fl_ui_draw(&fl_ui, now);   /* (1 while playing: drawn again at once) */
                 else
 #endif

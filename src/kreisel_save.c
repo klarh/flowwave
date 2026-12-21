@@ -9,6 +9,10 @@
 #include <string.h>
 
 static const KStore *store;
+static const KSaveCompanion *comp;   /* (flowwave: Flow's patterns beside each song slot) */
+void k_save_companion(const KSaveCompanion *c) { comp = c; }
+static int busy(const KApp *a) { return a->playing || (comp && comp->busy && comp->busy(comp->ctx)); }
+static int comp_save(int slot) { return comp && comp->save ? comp->save(comp->ctx, slot) : 0; }
 static uint8_t buf[K_SAVE_BUF];
 static uint8_t used[2][K_USER_PRESETS > K_SONG_SLOTS ? K_USER_PRESETS : K_SONG_SLOTS];
 static char names[2][K_USER_PRESETS > K_SONG_SLOTS ? K_USER_PRESETS : K_SONG_SLOTS][K_NAME_LEN + 1];
@@ -62,6 +66,7 @@ static int load_song(KApp *a, int slot)
     if (n <= 0) return -1;
     if ((rc = k_song_load(a, buf, (size_t)n)) != K_SONG_OK) return rc == K_SONG_ERR_TRACKS ? -2 : -1;   /* (a refusal leaves the app as it was) */
     a->song_from = (uint8_t)(slot + 1);
+    if (comp && comp->load) comp->load(comp->ctx, slot);
     return 0;
 }
 int k_save_load(KApp *a, int slot)
@@ -73,6 +78,7 @@ int k_save_song(KApp *a, int slot)
 {
     size_t n;
     if (slot < 0 || slot >= K_SONG_SLOTS || !store || !store->write || !(n = k_song_save(a, buf, sizeof buf))) return -1;
+    if (comp_save(slot) != 0) return -1;
     if (store->write(store->ctx, K_STORE_SONG, slot, buf, n) != 0) { scan_one(K_STORE_SONG, slot); return -1; }
     scan_one(K_STORE_SONG, slot);
     a->song_from = (uint8_t)(slot + 1);
@@ -208,7 +214,7 @@ int k_save_quick(KApp *a, KAction e)
         a->save_ask = 0;
         if (e.type != K_ACT_SAVE && e.type != K_ACT_ACCEPT) return 1;   /* SAVE again (or OK): yes; HOME, any other control: no */
         if (s < 0 || !used[K_STORE_PRESET][s]) return 1;
-        if (a->playing) { wait_save(a, K_STORE_PRESET, s, t); return 1; }   /* (K2: written once the transport stops) */
+        if (busy(a)) { wait_save(a, K_STORE_PRESET, s, t); return 1; }   /* (K2: written once the transport stops) */
         say(a, preset_write(a, t, s) == 0 ? K_BALLOON_SAVED : K_BALLOON_SAVE_FAIL);
         return 1;
     }
@@ -252,7 +258,7 @@ int k_save_put(KApp *a, int kind, int slot, const uint8_t *b, size_t n)
     int rc;
     if (!a || (kind != K_STORE_SONG && kind != K_STORE_PRESET) || slot < 0 || slot >= slots(kind) || !b) return K_SONG_ERR_ARG;
     if ((rc = check_kind(kind, b, n, &len)) != K_SONG_OK) return rc;
-    if (a->playing) return K_SAVE_ERR_PLAYING;
+    if (busy(a)) return K_SAVE_ERR_PLAYING;
     if (!store || !store->write) return K_SAVE_ERR_WRITE;
     rc = store->write(store->ctx, kind, slot, b, len);
     scan_one(kind, slot);
@@ -378,7 +384,8 @@ static int write_at(KApp *a, int kind, int slot, int what)   /* name_buf into th
         long r = rd(kind, slot);
         if (r > 0) n = k_file_rename(buf, (size_t)r, sizeof buf, nm);
     }
-    if (!n || !store || !store->write || store->write(store->ctx, kind, slot, buf, n) != 0) {
+    if (!n || !store || !store->write || (kind == K_STORE_SONG && what == 1 && comp_save(slot) != 0) ||
+        store->write(store->ctx, kind, slot, buf, n) != 0) {
         memcpy(a->song_name, keep, sizeof keep);
         scan_one(kind, slot);
         return -1;
@@ -429,8 +436,8 @@ static void run(KApp *a)   /* the armed action, SAVE */
         }
         return;
     }
-    if (a->playing && act == K_SAVE_SAVE) { wait_save(a, kind, slot, a->track); a->save_open = 0; return; }   /* (K2: at the stop) */
-    if (a->playing) { say(a, K_BALLOON_STOP); return; }
+    if (busy(a) && act == K_SAVE_SAVE) { wait_save(a, kind, slot, a->track); a->save_open = 0; return; }   /* (K2: at the stop) */
+    if (busy(a)) { say(a, K_BALLOON_STOP); return; }
     if (act == K_SAVE_SAVE) {   /* saved at once, under the slot's name, the song's, or "SONG 3" (no NAME screen on the way) */
         name_start(a, 1);
         if (write_now(a) == 0) { a->name_open = 0; a->save_open = 0; say(a, K_BALLOON_SAVED); }
@@ -441,6 +448,7 @@ static void run(KApp *a)   /* the armed action, SAVE */
     else if (act == K_SAVE_SURE && used[kind][slot]) {
         if (!store || !store->erase || store->erase(store->ctx, kind, slot) != 0) { say(a, K_BALLOON_SAVE_FAIL); scan_one(kind, slot); return; }
         scan_one(kind, slot);
+        if (kind == K_STORE_SONG && comp && comp->erase) comp->erase(comp->ctx, slot);
         if (kind == K_STORE_SONG && a->song_from == slot + 1) a->song_from = 0;
         if (kind == K_STORE_PRESET) slot_follow(a, slot, 0, -1);
         say(a, K_BALLOON_ERASED);
@@ -489,7 +497,7 @@ int k_save_dispatch(KApp *a, KAction e)
 {
     const int kind = a->save_open - 1;
     if (!a->save_open) return 0;
-    if (e.type == K_ACT_PLAY && kind == K_STORE_SONG && !a->playing && !a->name_open && !a->home_held && used[kind][a->save_sel[kind]] &&
+    if (e.type == K_ACT_PLAY && kind == K_STORE_SONG && !busy(a) && !a->name_open && !a->home_held && used[kind][a->save_sel[kind]] &&
         (a->save_act == K_SAVE_NONE || a->save_act == K_SAVE_LOAD || a->save_act == K_SAVE_LOAD_SURE)) {
         /* PLAY on a used song slot, stopped (2026-11-22, controls review F3): it loads the slot. The song changed since it was loaded or
          * saved: asked first (a dialog: SAVE or PLAY again loads, HOME keeps the song). Playing, PLAY stops as before */
@@ -563,14 +571,16 @@ int k_save_dispatch(KApp *a, KAction e)
 static uint32_t song_print(const KApp *a)
 {
     const size_t n = k_song_save(a, buf, sizeof buf);
-    return n >= 2 ? (uint32_t)n << 16 | (uint32_t)buf[n - 2] | (uint32_t)buf[n - 1] << 8 : 1u;
+    uint32_t v = n >= 2 ? (uint32_t)n << 16 | (uint32_t)buf[n - 2] | (uint32_t)buf[n - 1] << 8 : 1u;
+    if (comp && comp->print) v ^= comp->print(comp->ctx) * 2654435761u;   /* (Flow's patterns changed: the song changed) */
+    return v ? v : 1u;
 }
 #define K_SONG_LOOK_MS 500u   /* how often the song is looked at for a change (a song's bytes written to the buffer: a few thousand) */
 #define K_SAVE_SETTLE_MS 250u /* stopped this long before a waiting save is written (the release tails heard out, K2) */
 void k_save_tick(KApp *a, uint32_t ms)
 {
     if (a->save_wait) {
-        if (a->playing) a->save_wait_ms = ms;
+        if (busy(a)) a->save_wait_ms = ms;
         else if ((uint32_t)(ms - a->save_wait_ms) >= K_SAVE_SETTLE_MS) {
             const int kind = a->save_wait - 1, slot = a->save_wait_slot, t = a->save_wait_track < K_TRACKS ? a->save_wait_track : a->track;
             int rc = -1;

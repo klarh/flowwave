@@ -8,6 +8,7 @@
 #include "fl_mini.h"
 #include "fl_graph.h"
 #include "fl_sched.h"
+#include "fl_save.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -323,12 +324,115 @@ static void test_song(void)
     CHECK(c.n_on[0] == 14 * 3, "song: %d drum hits, want 42", c.n_on[0]);
 }
 
+/* ---- saving ---- */
+
+static uint32_t srng = 7;
+static int srnd(int n) { srng = srng * 1664525u + 1013904223u; return (int)((srng >> 8) % (uint32_t)n); }
+static uint8_t sbuf[FL_SAVE_MAX + 64], sbuf2[FL_SAVE_MAX + 64];
+static FlProject proj2;
+typedef struct { uint8_t *b; uint32_t n, cap; } SBuf;
+static void sb_put(void *ctx, const uint8_t *b, uint32_t n) { SBuf *s = (SBuf *)ctx; if (s->n + n <= s->cap) memcpy(s->b + s->n, b, n); s->n += n; }
+static uint32_t save_to(const FlProject *p, uint8_t *b)
+{
+    SBuf sb = {b, 0, FL_SAVE_MAX + 64};
+    FlSink k = {sb_put, &sb, 0, 0};
+    return fl_save(p, &k);
+}
+
+/* a project with something everywhere (full: every value that can be kept, set) */
+static void random_project(FlProject *p, int full)
+{
+    int i, j, k, x;
+    fl_project_init(p);
+    p->bpm = (uint16_t)(40 + srnd(261));
+    p->perf_lines = (uint8_t)srnd(256);
+    for (i = 0; i < FL_PERF_N; i++) p->perf_every[i] = (uint8_t)srnd(17);
+    for (i = 0; i < FL_LINES; i++) p->hold[i] = (uint8_t)(srnd(2) ? FL_HOLD_NONE : srnd(FL_PIECES));
+    p->song_on = (uint8_t)srnd(2);
+    p->nsong = (uint8_t)(full ? FL_SONG : srnd(FL_SONG + 1));
+    for (i = 0; i < p->nsong; i++) { p->song[i].scene = (uint8_t)srnd(FL_SCENES); p->song[i].bars = (uint8_t)(1 + srnd(64)); }
+    for (i = 0; i < FL_SCENES; i++) {
+        if (!full && srnd(2)) continue;
+        p->scene[i].used = 1; p->scene[i].mute = (uint8_t)srnd(256);
+        for (k = 0; k < FL_LINES; k++) p->scene[i].hold[k] = (uint8_t)(srnd(2) ? FL_HOLD_NONE : srnd(FL_PIECES));
+    }
+    for (i = 0; i < FL_LINES; i++) {
+        FlLine *l = &p->line[i];
+        fl_line_init(l, srnd(2) ? FK_PAD : FK_BEAT, srnd(FL_INSTR));
+        l->oct = (int8_t)srnd(8); l->scale = (int8_t)srnd(fl_scale_count()); l->key = (int8_t)srnd(12); l->mute = (uint8_t)srnd(2);
+        l->nchain = (uint8_t)(full ? FL_CHAIN : 1 + srnd(FL_CHAIN));
+        for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)srnd(FL_PIECES);
+        l->nxf = (uint8_t)(full ? FL_XF : srnd(FL_XF + 1));
+        for (k = 0; k < l->nxf; k++) {
+            fl_xf_init(&l->xf[k], FK_FIRST_XF + srnd(FK_LAST_XF - FK_FIRST_XF + 1));
+            for (x = 0; x < fl_xf_param_count(&l->xf[k]); x++) fl_xf_param_delta(&l->xf[k], x, srnd(9) - 4);
+        }
+        for (k = 0; k < FL_PIECES; k++) {
+            FlPiece *pc = &l->piece[k];
+            if (!full && srnd(3)) continue;
+            pc->len = (uint8_t)(full ? 15 : 1 + srnd(16));
+            for (j = 0; j < FL_LANES; j++) pc->lane[j] = (uint16_t)(full ? 0xFFFF : srnd(2) ? 0 : srnd(65536));
+            for (j = 0; j < FL_STEPS; j++) {
+                FlStep *st = &pc->step[j];
+                if (!full && srnd(2)) continue;
+                st->on = (uint8_t)(full || srnd(2)); st->deg = (int8_t)(full ? 5 : srnd(73) - 24);
+                st->ratchet = (uint8_t)(1 + srnd(4)); st->len = (uint8_t)(1 + srnd(4)); st->chance = (uint8_t)(full ? 1 : srnd(4));
+                st->cond = (uint8_t)(full ? 1 : srnd(FL_CONDS));
+                st->chord[0] = (int8_t)(full || srnd(2) ? srnd(10) : FL_NO_NOTE); st->chord[1] = (int8_t)(full || srnd(2) ? srnd(10) : FL_NO_NOTE);
+                for (x = 0; x < FL_LOCKS; x++) st->lk[x] = (uint8_t)(full || srnd(2) ? srnd(201) : FL_LOCK_NONE);
+                if (full || srnd(2)) { fl_step_set_vel(st, 1 + srnd(2)); fl_step_set_nudge(st, srnd(2) ? 3 : -3); }
+            }
+        }
+    }
+}
+
+static void test_save(void)
+{
+    uint32_t n, n2, worst = 0, i;
+    int t, rc;
+    random_project(&proj, 1);
+    n = save_to(&proj, sbuf);
+    CHECK(n <= FL_SAVE_MAX, "a full project: %u bytes > FL_SAVE_MAX %u", n, (unsigned)FL_SAVE_MAX);
+    printf("save: a full project %u bytes (FL_SAVE_MAX %u)\n", n, (unsigned)FL_SAVE_MAX);
+    for (t = 0; t < 400; t++) {   /* a project saved, loaded, saved again: the same bytes, the same project */
+        random_project(&proj, t == 0);
+        n = save_to(&proj, sbuf);
+        if (n > worst) worst = n;
+        rc = fl_load_mem(&proj2, sbuf, n);
+        n2 = save_to(&proj2, sbuf2);
+        CHECK(rc == FL_LOAD_OK && n == n2 && !memcmp(sbuf, sbuf2, n), "round trip %d: rc %d, %u vs %u bytes", t, rc, n, n2);
+        CHECK(fl_save_print(&proj) == fl_save_print(&proj2), "round trip %d: print", t);
+        CHECK(!memcmp(&proj.line[3].piece[2], &proj2.line[3].piece[2], sizeof proj.line[3].piece[2]) &&
+              !memcmp(proj.line[5].chain, proj2.line[5].chain, sizeof proj.line[5].chain) && proj.nsong == proj2.nsong &&
+              !memcmp(proj.song, proj2.song, sizeof proj.song) && !memcmp(proj.scene, proj2.scene, sizeof proj.scene),
+              "round trip %d: the project's values", t);
+        if (t > 0 && t < 4) {   /* a byte changed anywhere: refused, the project as it was */
+            memcpy(&proj2, &proj, sizeof proj2);
+            sbuf[srnd((int)n)] ^= (uint8_t)(1 + srnd(255));
+            rc = fl_load_mem(&proj2, sbuf, n);
+            CHECK(rc < 0 && rc != FL_LOAD_ERR_SHORT && !memcmp(&proj2, &proj, sizeof proj), "a damaged file: rc %d", rc);
+            CHECK(fl_load_mem(&proj2, sbuf, n / 2) < 0, "a cut file");
+        }
+    }
+    printf("save: the largest of 400 random projects %u bytes; an empty one %u\n", worst, (fl_project_init(&proj), save_to(&proj, sbuf)));
+    for (t = 0; t < 300; t++) {   /* garbage with a good header and CRC: loads into something in range, and compiles */
+        uint32_t c, len = 12 + (uint32_t)srnd(3000);
+        memcpy(sbuf, FL_SAVE_MAGIC, 4); sbuf[4] = FL_SAVE_VERSION; sbuf[5] = FL_LINES; sbuf[6] = sbuf[7] = 0;
+        for (i = 8; i < len - 4; i++) sbuf[i] = (uint8_t)srnd(256);
+        c = ~fl_crc32_add(0xFFFFFFFFu, sbuf, len - 4);
+        sbuf[len - 4] = (uint8_t)c; sbuf[len - 3] = (uint8_t)(c >> 8); sbuf[len - 2] = (uint8_t)(c >> 16); sbuf[len - 1] = (uint8_t)(c >> 24);
+        fl_load_mem(&proj2, sbuf, len);
+        fl_compile(&proj2, &sch.prog[0]);
+    }
+}
+
 int main(void)
 {
     test_code();
     test_sched_more();
     test_extras();
     test_song();
+    test_save();
     test_short_text();
     test_sched();
     printf(fails ? "flow_test: %d failed\n" : "flow_test: ok\n", fails);

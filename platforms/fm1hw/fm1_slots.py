@@ -10,6 +10,11 @@ the same file the desktop build opens (Fune FILE.fune, or dropped on its window)
   ~/fm1-venv/bin/python platforms/fm1hw/fm1_slots.py push FILE.fune 3            # into song slot 3 (a preset file: preset slot 3)
   ~/fm1-venv/bin/python platforms/fm1hw/fm1_slots.py check FILE.fune             # what the file is (no device)
 
+flowwave: a song slot's patterns are kept beside it (fm1_flowstore.c) as a .flw file (src/flow/fl_save.h):
+  .venv/bin/python platforms/fm1hw/fm1_slots.py pull flow 1 [FILE.flw]   # slot 1's patterns (flow 0: the project now, unsaved)
+  .venv/bin/python platforms/fm1hw/fm1_slots.py push FILE.flw 1          # into slot 1's patterns (LOAD the slot there to hear it)
+  build/sim/flexport strudel FILE.flw / flexport midi FILE.flw OUT.mid    # (tools/flow/flexport.c)
+
 push overwrites the slot (the song playing on the FM-1 is not changed: LOAD it there). The FM-1 refuses while it plays, and
 anything its loader would refuse; each transfer is checked by a CRC-32 both ways. --port as fm1_con.py."""
 import argparse
@@ -21,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fm1_con import ask, open_console  # noqa: E402
 
-SLOTS = {"song": 6, "preset": 24}
+SLOTS = {"song": 6, "preset": 24, "flow": 6}
 KIND_OF = {b"KRSG": "song", b"KRSP": "preset"}
 
 
@@ -37,6 +42,12 @@ def crc16(b):  # CCITT, 0xFFFF start (kreisel_song.c)
 def file_info(data):
     """(kind, name, the file's own bytes) of a song or preset file, or ValueError: its header, CRC-16 and chunks as the loader
     checks them (the FM-1 checks again, with the loader itself)."""
+    if data[:4] == b"FLWV":  # flowwave's patterns: "FLWV", version, lines, 0, the body, CRC-32 of all before it
+        if len(data) < 12 or zlib.crc32(data[:-4]) != int.from_bytes(data[-4:], "little"):
+            raise ValueError("damaged (its CRC-32 does not match)")
+        if data[4] != 1:
+            raise ValueError(f"flowwave format version {data[4]}: not one this tool knows")
+        return "flow", "", data
     if len(data) < 10 or data[:4] not in KIND_OF:
         raise ValueError("not a Fune song or preset (no KRSG / KRSP header)")
     ver, plen = int.from_bytes(data[4:6], "little"), int.from_bytes(data[6:8], "little")
@@ -78,9 +89,53 @@ def cmd_list(s):
         for m in re.finditer(rf"\b{short}(\d+)=(\S+)", r):
             v = m.group(2)
             print(f"  {int(m.group(1)):2d}  {'(empty)' if v == '-' else '(no name)' if v == '*' else v.replace('_', ' ')}")
+    r = ask(s, "flows")
+    if r.startswith("ok"):
+        print("flowwave patterns (beside the songs):")
+        for m in re.finditer(r"\bf(\d+)=(\S+)", r):
+            v = m.group(2)
+            print(f"  {int(m.group(1)):2d}  {'(none)' if v == '-' else v + ' bytes'}")
+
+
+def cmd_pull_flow(s, slot, out):
+    r = ask(s, f"flowget {slot}")
+    m = re.match(r"ok bytes=(\d+) crc=0x([0-9A-Fa-f]{8})", r)
+    if not m:
+        fail(f"flowget: {r or 'no reply'}")
+    total, crc = int(m.group(1)), int(m.group(2), 16)
+    data = bytearray()
+    while len(data) < total:
+        r = ask(s, f"flowdata {len(data)}")
+        m = re.match(r"ok (\d+) ([0-9A-Fa-f]+)$", r)
+        if not m or int(m.group(1)) != len(data):
+            fail(f"flowdata {len(data)}: {r or 'no reply'}")
+        data += bytes.fromhex(m.group(2))
+    data = bytes(data)
+    if len(data) != total or zlib.crc32(data) != crc:
+        fail("the bytes came over damaged (CRC-32), or the project changed meanwhile: try again")
+    file_info(data)
+    path = Path(out) if out else Path("now.flw" if slot == 0 else f"song{slot}.flw")
+    path.write_bytes(data)
+    print(f"flow {slot or '(the project now)'} ({total} bytes) -> {path}")
+
+
+def cmd_push_flow(s, path, slot, data):
+    r = ask(s, f"flowput {slot} {len(data)}", timeout=5.0)  # (the older copy erased)
+    if r != "ok":
+        fail(f"flowput: {r or 'no reply'}")
+    for i in range(0, len(data), 24):  # (a console line holds 64 characters)
+        r = ask(s, "flowin " + data[i:i + 24].hex())
+        if r != f"ok n={min(i + 24, len(data))}":
+            fail(f"flowin at {i}: {r or 'no reply'}")
+    r = ask(s, f"flowend 0x{zlib.crc32(data):08X}", timeout=5.0)
+    if not r.startswith("ok"):
+        fail(f"flowend: {r or 'no reply'}")
+    print(f"{path} ({len(data)} bytes) -> flow {slot}: {r}")
 
 
 def cmd_pull(s, kind, slot, out):
+    if kind == "flow":
+        return cmd_pull_flow(s, slot, out)
     r = ask(s, f"slotget {kind} {slot}")
     m = re.match(r"ok bytes=(\d+) crc=0x([0-9A-Fa-f]{8})", r)
     if not m:
@@ -113,6 +168,8 @@ def cmd_push(s, path, slot, kind_arg):
         fail(f"{path} is a {kind}, not a {kind_arg}")
     if not 1 <= slot <= SLOTS[kind]:
         fail(f"a {kind} slot is 1..{SLOTS[kind]}")
+    if kind == "flow":
+        return cmd_push_flow(s, path, slot, data)
     r = ask(s, f"songput {len(data)}")
     if r != "ok":
         fail(f"songput: {r or 'no reply'}")
@@ -131,7 +188,7 @@ def main():
     ap.add_argument("--port", help="serial device (default: the first /dev/cu.usbmodem*)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="the slots and their names")
-    p = sub.add_parser("pull", help="a slot to a .fune file")
+    p = sub.add_parser("pull", help="a slot to a .fune file (flow: its patterns to a .flw; flow 0: the project now)")
     p.add_argument("kind", choices=SLOTS)
     p.add_argument("slot", type=int)
     p.add_argument("file", nargs="?")
@@ -149,7 +206,7 @@ def main():
             fail(f"{a.file}: {e}")
         print(f"{a.file}: {kind}, {name or 'no name'}, {len(data)} bytes")
         return 0
-    if a.cmd == "pull" and not 1 <= a.slot <= SLOTS[a.kind]:
+    if a.cmd == "pull" and not (0 if a.kind == "flow" else 1) <= a.slot <= SLOTS[a.kind]:
         fail(f"a {a.kind} slot is 1..{SLOTS[a.kind]}")
     with open_console(a.port) as s:
         if a.cmd == "list":

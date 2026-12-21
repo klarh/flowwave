@@ -39,6 +39,20 @@ typedef struct {
 } KStore;
 #define K_SETTINGS_BYTES 64      /* the most a settings record takes ("KRST", version, count, values) */
 
+/* flowwave: what is kept beside a song slot (Flow's patterns: more than a slot holds, in the platform's own room). Each may be 0.
+ * save: before the song's bytes are written (not 0: the SAVE fails, the slot as it was); load: after a song slot loaded; erase:
+ * after one is erased; print: a fingerprint of what save would keep (the "changed since kept" look, K3); busy: playing (SAVE waits,
+ * LOAD is refused, as for the transport) */
+typedef struct {
+    int (*save)(void *ctx, int slot);
+    void (*load)(void *ctx, int slot);
+    void (*erase)(void *ctx, int slot);
+    uint32_t (*print)(void *ctx);
+    int (*busy)(void *ctx);
+    void *ctx;
+} KSaveCompanion;
+void k_save_companion(const KSaveCompanion *c);
+
 /* The platform's store (0: none; SAVE then says SAVE FAILED); reads every slot's name. 0, or -1 when the buffer is too small. */
 int k_store_set(const KStore *store);
 void k_save_scan(void);                       /* the slots' names again (a platform that changed them behind the core's back) */

@@ -14,6 +14,15 @@
 #include "fl_graph.h"
 #include "fl_sched.h"
 
+/* where a platform keeps each song slot's patterns (Fune's slot keeps the sounds): 0 written / loaded */
+enum { FL_STORE_NONE = -10 };   /* read: nothing kept for that slot */
+typedef struct {
+    int (*write)(void *ctx, int slot, const FlProject *p);
+    int (*read)(void *ctx, int slot, FlProject *p);   /* refused (damaged, none): p as it was */
+    void (*erase)(void *ctx, int slot);
+    void *ctx;
+} FlStore;
+
 enum { FL_VIEW_STEP, FL_VIEW_ARRANGE, FL_VIEW_PERFORM, FL_VIEW_KEYS, FL_VIEW_SONG };
 
 typedef struct {
@@ -56,6 +65,9 @@ typedef struct {
     int gen_n;
     uint32_t tap_ms[5]; int ntap;   /* HOME + any key: the taps (tap tempo) */
     uint32_t tap_keys;      /* (their ends, swallowed) */
+    int in_save;            /* SAVE: Fune's overlay has the screen and the controls until it closes */
+    uint32_t balloon_seen;  /* (Fune's SAVE balloons, said on Flow's screen) */
+    const FlStore *store;
 } FlUi;
 
 /* canvas: a 240 x 240 canvas to draw on (shared with Fune's UI on the FM-1: no second 115 KB), or NULL for one of its own */
@@ -66,6 +78,12 @@ int fl_ui_action(FlUi *u, const KAction *e);
 int fl_ui_draw(FlUi *u, uint32_t now_ms);
 const GCanvas *fl_ui_canvas(const FlUi *u);
 void fl_ui_publish(FlUi *u);   /* compile and hand the project to the scheduler */
+/* SAVE's song slots keep the patterns too, in store (Fune's SAVE calls it: kreisel_save.h's companion) */
+void fl_ui_set_store(FlUi *u, const FlStore *store);
+/* the patterns of the slot the song was loaded from (power-on: Fune's song is loaded before Flow starts) */
+void fl_ui_load_slot(FlUi *u, int slot);
+/* every frame, Flow's or Fune's: hands the screen back when Fune's SAVE overlay closes */
+void fl_ui_tick(FlUi *u, uint32_t now_ms);
 /* a key's light while Flow has the screen, 0..64 (Fune's levels); -1: not Flow's (Fune lights it). Keys as KAction ids:
  * 0..15 white, 16..26 black */
 int fl_ui_key_level(FlUi *u, int id);

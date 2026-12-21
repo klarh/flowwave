@@ -9,7 +9,7 @@ status = "target"          # the first (0.0.1 beta)
 # fm1_main.c is built apart, with the board support's include paths (platforms/fm1hw/build.sh)
 [build]
 groups = ["core", "audio", "fx", "ui", "plugin_image"]
-sources = ["platforms/fm1hw/fm1_rt.c", "src/flow/fl_pat.c", "src/flow/fl_mini.c", "src/flow/fl_graph.c", "src/flow/fl_sched.c", "src/flow/fl_ui.c"]   # (flowwave: the Flow layer)
+sources = ["platforms/fm1hw/fm1_rt.c", "src/flow/fl_pat.c", "src/flow/fl_mini.c", "src/flow/fl_graph.c", "src/flow/fl_sched.c", "src/flow/fl_save.c", "src/flow/fl_ui.c"]   # (flowwave: the Flow layer)
 [build.defines]
 FL_MAX_NODES = "640"               # flowwave: the pattern pools (x2: live and the one compiled into); 8 dense random lines
 FL_MAX_KIDS = "800"                #   with chords, conditions and 3 perform keys held need at most ~600 nodes, ~640 kids

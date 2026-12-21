@@ -3,7 +3,7 @@
 This walks from an empty project to a short song. The [README](README.md) has the full key tables; this is the order
 to learn them in.
 
-**Nothing is saved yet.** Turning the FM-1 off loses the project.
+Save with **SAVE** (section 9). The FM-1 loads the song saved last when it powers on.
 
 ## The keys, and asking the FM-1 for help
 
@@ -134,3 +134,20 @@ bar. Turning the song off goes back to the chains and your own holds.
 - **REC** opens **KEYS**, where the white keys play the line's sound. Arm recording with trio 1's third key, and while
   playing, what you play is written into the piece.
 - **Tempo:** hold **HOME** and turn K1, or hold HOME and tap any key in time.
+
+## 9. Saving, and taking it to a computer
+
+1. Stop playing. A save made while playing waits for the stop.
+2. Press **SAVE**: Fune's SAVE screen opens over flowwave. Turn **ALGORITHM** to pick one of the 6 slots.
+3. Press **SAVE** again for the menu, and **SAVE** once more to save. flowwave says `SAVED: SONG 1`.
+
+A slot keeps the instruments' sounds and all of flowwave's patterns. To load one, open SAVE, pick the slot and press
+**PLAY**. If you've changed anything since the last save, it asks first. **HOME** closes the SAVE screen.
+
+With the FM-1 on USB, from the repo:
+
+```
+.venv/bin/python platforms/fm1hw/fm1_slots.py pull flow 1 mysong.flw
+build/sim/flexport strudel mysong.flw mysong.js    # paste into strudel.cc
+build/sim/flexport midi mysong.flw mysong.mid      # into a DAW
+```
