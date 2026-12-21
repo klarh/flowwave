@@ -33,11 +33,14 @@ typedef enum {
     FK_FAST, FK_SLOW, FK_REV, FK_PALIN, FK_PLY, FK_DEGRADE, FK_EUCLID, FK_LATE, FK_EVERY,   /* transforms */
     FK_SWING, FK_OFF, FK_ITER, FK_CHUNK, FK_SOMETIMES,
     FK_ARP,                 /* .arp("{0 1 2}%16"): a chord's notes one at a time */
-    FK_MOTION,              /* not a transform of the notes: a slow movement of one of the instrument's four macros */
+    FK_MOTION,              /* not a transform of the notes: a slow movement of one of the instrument's four macros (or the gate) */
+    FK_GATE,                /* .clip(x): how long each note sounds, of its whole (5..200 %; none: FL_GATE_DEFAULT) */
     FK_COUNT
 } FlKind;
 #define FK_FIRST_XF FK_FAST
-#define FK_LAST_XF FK_MOTION
+#define FK_LAST_XF FK_GATE
+#define FL_GATE_DEFAULT 90  /* % of its whole a note sounds when its line has no GATE */
+#define FL_MOVE_GATE FL_LOCKS   /* MOTION's MOVES past the four macros: the gate */
 
 /* a step condition: which of the piece's turns it plays on (mini-notation's < >: 2:4 is "<~ d ~ ~>"); 0 always */
 #define FL_CONDS 17
@@ -50,7 +53,7 @@ typedef struct {
     uint8_t on;
     int8_t deg;             /* scale degree, -24 .. 48 */
     uint8_t ratchet;        /* 1..4: "d*n" */
-    uint8_t len;            /* 1..4: "d@n", the following steps held */
+    uint8_t len;            /* 1..16: "d@n", the following steps held */
     uint8_t chance;         /* 0..3: always, 75 %, 50 %, 25 %: "d?0.25" ... */
     uint8_t cond;           /* 0..FL_CONDS-1 */
     int8_t chord[FL_CHORD]; /* more degrees sounding with it ("[d,c,e]"), FL_NO_NOTE none */
@@ -160,6 +163,9 @@ int fl_step_tagged(const FlStep *s);                       /* locks, or a veloci
  * FL_MOD_NONE untouched); returns 0 when none moves */
 #define FL_MOD_NONE (-128)
 int fl_line_motion(const FlLine *l, double pos, int8_t mod[FL_LOCKS]);
+/* the gate at cycle position pos: % of its whole a note starting there sounds (its GATE, or FL_GATE_DEFAULT; moved by a
+ * MOTION on FL_MOVE_GATE, by DEPTH percentage points), 5..200 */
+int fl_line_gate(const FlLine *l, double pos);
 /* a line's code. FL_CODE_STRUDEL: as Strudel's REPL reads it (n(cat("..", ..)).scale(..).fast(2)); FL_CODE_TEST: the
  * values alone (cat(mini(".."), ..).fast(2): scale degrees or drum names), for the differential test. Returns its length. */
 enum { FL_CODE_STRUDEL, FL_CODE_TEST };

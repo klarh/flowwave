@@ -100,18 +100,23 @@ fewer overlapping notes.
   a hat line on the drum kit, or a bass and a counter-line on one synth. A line's kind follows its instrument: a drum
   kit plays a BEAT (drum lanes), a synth plays a PAD (scale degrees).
 - **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
-- **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length, chance, a condition, four locks, a
+- **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length (held over 1–16 steps), chance, a condition, four locks, a
   velocity (NORM, ACC 127, SOFT 60) and a nudge (±3/6 of a 16th). BEAT steps have the locks, velocity and nudge.
 - **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle. A line can instead
   hold one piece, looping it.
 - **Transforms:** up to 6 per line, applied to the whole chain: FAST SLOW REV PALIN PLY DEGRADE EUCLID LATE EVERY SWING
-  OFF ITER CHUNK SOMETIMES ARP, and MOTION.
+  OFF ITER CHUNK SOMETIMES ARP GATE, and MOTION.
+- **GATE** sets how long each note sounds, as a share of its step (or of the steps it is held over): 5 % (clipped short)
+  to 200 % (each note running into the next). Without a GATE, notes sound for 90 %. It is Strudel's `.clip(0.50)`. Beat
+  lines' hits are one-shots, so it changes nothing there (a kit's DCAY does).
 - **ARP** is Strudel's `arp`: notes that start and end together (a chord, or drums struck together) play one at a time,
   in the ORDER given (UP DOWN UP-DN CONV), at a RATE of 4 to 32 a cycle: `.arp("{0 1 2}%16")`.
 - **MOTION** moves one of the instrument's four macros (MOVES: shown by its name, e.g. CUT) around its own value, or the
   step's lock: SHAPE (SINE TRI SAW RAMP SQUARE RANDOM), BARS (1/4 to 16 cycles a turn) and DEPTH (±100 % of the range).
   It is sent every 5 ms under a held synth note, and at each hit on a kit. It has no Strudel of its own (the macros are
   Fune's), so the code view shows it as a comment.
+  MOVES' last choice is GATE: the line's gate (its GATE, or 90 %) moved by DEPTH percentage points, as each note starts.
+  A slow SINE on GATE goes from clipped to legato and back.
 - **Scenes:** 8 snapshots of which lines are muted and which hold a piece. Recalled at the next bar.
 - **Song:** up to 16 entries, each a scene for 1–64 bars, played in order and round again. While it is on, each line
   plays in each entry what that scene gives it (muted: nothing; holding a piece: that piece; otherwise its own chain), and

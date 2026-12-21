@@ -218,6 +218,7 @@ static void random_project(FlProject *p)
         l->nchain = (uint8_t)(1 + rnd(4));
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)rnd(3);
         if (rnd(3) == 0) { l->nxf = 1; fl_xf_init(&l->xf[0], rnd(2) ? FK_FAST : FK_PLY); }
+        if (rnd(3) == 0) { fl_xf_init(&l->xf[l->nxf], FK_GATE); l->xf[l->nxf++].p[0] = (int8_t)(1 + rnd(40)); }
         if (rnd(3) == 0) continue;   /* (an empty line) */
         for (k = 0; k < 3; k++) {
             FlPiece *pc = &l->piece[k];
@@ -228,6 +229,7 @@ static void random_project(FlProject *p)
                 if (rnd(3)) continue;
                 st->on = 1; st->deg = (int8_t)rnd(10);
                 if (!rnd(5)) st->ratchet = (uint8_t)(2 + rnd(2));
+                if (!rnd(8)) st->len = (uint8_t)(2 + rnd(15));
                 if (!rnd(6)) st->chord[0] = (int8_t)(2 + rnd(3));
                 if (!rnd(6)) st->cond = (uint8_t)(1 + rnd(FL_CONDS - 1));
             }

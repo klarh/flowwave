@@ -4,7 +4,6 @@
 #include "fl_sched.h"
 
 #define SLICE 32u           /* frames between the notes' checks (0.7 ms at 44.1 kHz; Fune's control block is 32 too) */
-#define GATE 0.9            /* a note sounds for this much of its whole */
 #define CHUNK (FL_GRID / 16)   /* the most one query spans (a 16th of a cycle) */
 #define MOD_FRAMES 256u     /* motion sent this often (5 ms at 48 kHz) */
 
@@ -87,7 +86,8 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
             if (n >= FL_SCRATCH) { s->dropped++; continue; }
             e = &s->stage[n++];
             e->t = fr_to_d(h->whole.b);
-            e->len = o->drum ? 0.f : (float)(fr_to_d(fr_sub(h->whole.e, h->whole.b)) * GATE);
+            e->len = o->drum ? 0.f : (float)(fr_to_d(fr_sub(h->whole.e, h->whole.b)) *   /* (its gate: the line's GATE, and MOTION on it) */
+                                             (s->proj ? fl_line_gate(&s->proj->line[t], e->t) : FL_GATE_DEFAULT) / 100.0);
             e->track = o->inst; e->note = (int16_t)note; e->vel = (uint8_t)(h->v.vel ? h->v.vel : 100);
             e->drum = o->drum; e->line = (uint8_t)t; e->tag = h->v.tag; e->nud = 0;
             {

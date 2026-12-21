@@ -292,7 +292,7 @@ static void step_knob(FlUi *u, int k, int d)
     switch (k) {
     case 0: s->cond = (uint8_t)clampi(s->cond + d, 0, FL_CONDS - 1); break;
     case 1: s->ratchet = (uint8_t)clampi(s->ratchet + d, 1, 4); break;
-    case 2: s->len = (uint8_t)clampi(s->len + d, 1, 4); break;
+    case 2: s->len = (uint8_t)clampi(s->len + d, 1, FL_STEPS); break;
     case 3: s->chance = (uint8_t)clampi(s->chance + d, 0, 3); break;
     }
     fl_ui_publish(u);
@@ -784,7 +784,7 @@ static void rec_release(FlUi *u, int id)
     P = &l->piece[u->live[id].piece % FL_PIECES];
     s = &P->step[u->live[id].step % FL_STEPS];
     steps = (int)fl_floor((pos - u->live[id].at) * P->len + 0.5);
-    if (s->on && steps > 1) { s->len = (uint8_t)clampi(steps, 1, 4); fl_ui_publish(u); }
+    if (s->on && steps > 1) { s->len = (uint8_t)clampi(steps, 1, FL_STEPS); fl_ui_publish(u); }
 }
 
 static void live_off(FlUi *u, int id)
@@ -1123,7 +1123,11 @@ static void xf_label(const FlXf *x, char *b, int len)
     case FK_SWING: fl_xf_param_text(x, 0, v, sizeof v); snprintf(b, (size_t)len, "SWING %s", v); break;
     case FK_OFF: snprintf(b, (size_t)len, "OFF %+d", x->p[1]); break;
     case FK_ARP: fl_xf_param_text(x, 0, v, sizeof v); snprintf(b, (size_t)len, "ARP %s", v); break;
-    case FK_MOTION: fl_xf_param_text(x, 1, v, sizeof v); snprintf(b, (size_t)len, "K%d %.4s", x->p[0] + 1, v); break;
+    case FK_MOTION:
+        fl_xf_param_text(x, 1, v, sizeof v);
+        if (x->p[0] >= FL_MOVE_GATE) snprintf(b, (size_t)len, "GATE %.4s", v); else snprintf(b, (size_t)len, "K%d %.4s", x->p[0] + 1, v);
+        break;
+    case FK_GATE: snprintf(b, (size_t)len, "GATE %d%%", x->p[0] * 5); break;
     default: snprintf(b, (size_t)len, "%s", fl_kind_name(x->kind)); break;
     }
 }
@@ -1504,7 +1508,7 @@ static void draw_cards(FlUi *u)
             fl_src_param_text(l, pc(u), k, val, sizeof val);
         } else if (x && k < fl_xf_param_count(x)) {
             snprintf(name, sizeof name, "%s", fl_xf_param_name(x, k));
-            if (x->kind == FK_MOTION && k == 0) snprintf(val, sizeof val, "%s", lock_name(u, x->p[0]));   /* (the macro's own name) */
+            if (x->kind == FK_MOTION && k == 0) snprintf(val, sizeof val, "%s", x->p[0] >= FL_MOVE_GATE ? "GATE" : lock_name(u, x->p[0]));   /* (the macro's own name) */
             else fl_xf_param_text(x, k, val, sizeof val);
         }
         g_rrect(c, cx, CARD_Y, w, CARD_H, 4, name[0] ? face : k_mix(t->bg, t->surf, 40));

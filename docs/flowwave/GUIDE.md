@@ -60,7 +60,7 @@ To remove a note, tap its own (lit) white key again: the step becomes a rest. To
 
 - K1 COND: play only on some of the piece's turns (`2:4` = the second of every four)
 - K2 RATCHET: repeat it 2–4 times within the step
-- K3 LENGTH: hold it over the following steps
+- K3 LENGTH: hold it over the following steps (1–16)
 - K4 CHANCE: play only sometimes
 
 Hold SHIFT too and the knobs set the step's locks (the synth's four macros, e.g. CUT RES). **SHIFT + another white
@@ -83,7 +83,10 @@ Turning ALGORITHM back to `-` removes the transform.
 Two transforms aren't about rearranging notes:
 
 - **ARP** plays a chord's notes one at a time.
-- **MOTION** slowly moves one of the instrument's knobs, e.g. a filter sweep over 4 bars.
+- **MOTION** slowly moves one of the instrument's knobs, e.g. a filter sweep over 4 bars. Turn its K1 (MOVES) all the
+  way up to move the GATE instead.
+- **GATE** sets how long notes sound: low for short, plucked notes, 100 % and over for notes that run into each other.
+  It's the line's notes all at once. For one long note, use the step's LENGTH.
 
 ## 5. More pieces, and a chain
 

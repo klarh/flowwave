@@ -65,7 +65,7 @@ static void put_piece(FlSink *s, const FlPiece *pc)
         if (!f) continue;
         w8(s, f);
         if (f & SF_DEG) w8(s, st->deg);
-        if (f & SF_RLC) w8(s, ((st->ratchet - 1) & 3) | ((st->len - 1) & 3) << 2 | (st->chance & 3) << 4);
+        if (f & SF_RLC) w8(s, ((st->ratchet - 1) & 3) | ((st->len - 1) & 3) << 2 | (st->chance & 3) << 4 | ((st->len - 1) >> 2 & 3) << 6);   /* (len's high bits last: 1..4 as before) */
         if (f & SF_COND) w8(s, st->cond);
         if (f & SF_CHORD) { w8(s, st->chord[0]); w8(s, st->chord[1]); }
         if (f & SF_LOCKS) {
@@ -180,7 +180,7 @@ static void get_piece(Rd *r, FlPiece *pc)
         if (f & SF_DEG) st->deg = (int8_t)clampi(rs8(r), -24, 48);
         if (f & SF_RLC) {
             const int v = r8(r);
-            st->ratchet = (uint8_t)((v & 3) + 1); st->len = (uint8_t)((v >> 2 & 3) + 1); st->chance = (uint8_t)(v >> 4 & 3);
+            st->ratchet = (uint8_t)((v & 3) + 1); st->len = (uint8_t)(((v >> 2 & 3) | (v >> 6 & 3) << 2) + 1); st->chance = (uint8_t)(v >> 4 & 3);
         }
         if (f & SF_COND) st->cond = (uint8_t)clampi(r8(r), 0, FL_CONDS - 1);
         if (f & SF_CHORD) {

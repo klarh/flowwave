@@ -324,6 +324,72 @@ static void test_song(void)
     CHECK(c.n_on[0] == 14 * 3, "song: %d drum hits, want 42", c.n_on[0]);
 }
 
+/* GATE: how long each note sounds; MOTION on the gate; LENGTH past 4 steps */
+static uint64_t g_on[16], g_off[16];
+static int g_non, g_noff;
+static void gate_note(void *ctx, int t, int note, int vel, int on)
+{
+    (void)ctx; (void)note; (void)vel;
+    if (t != 1) return;
+    if (on) { if (g_non < 16) g_on[g_non] = sch.firing; g_non++; }
+    else { if (g_noff < 16) g_off[g_noff] = sch.firing; g_noff++; }
+}
+static void gate_run(void) { g_non = g_noff = 0; fl_sched_init(&sch, 48000, gate_note, NULL); fl_sched_publish(&sch, &proj, NULL); sch.playing = 1; run(&sch, 96000 - 500); }
+static void test_gate(void)
+{
+    char b[512];
+    FlLine *l;
+    int i;
+    fl_project_demo(&proj);   /* the bass: four notes a step (a 16th: 6000 frames) long, a quarter apart */
+    proj.line[0].mute = 1;
+    l = &proj.line[1];
+    CHECK(fl_line_gate(l, 0) == FL_GATE_DEFAULT, "no GATE: the default");
+    gate_run();
+    CHECK(g_non == 4 && g_noff == 4 && g_off[0] - g_on[0] >= 5400 - 32 && g_off[0] - g_on[0] <= 5400 + 32, "default 90%%: %llu frames", (unsigned long long)(g_off[0] - g_on[0]));
+    fl_xf_init(&l->xf[0], FK_GATE); l->nxf = 1;   /* 50 % */
+    gate_run();
+    CHECK(g_non == 4 && g_noff == 4 && g_off[1] - g_on[1] >= 3000 - 32 && g_off[1] - g_on[1] <= 3000 + 32, "GATE 50%%: %llu frames", (unsigned long long)(g_off[1] - g_on[1]));
+    fl_line_code(l, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, ".clip(0.50)") != NULL, "gate code: %s", b);
+    fl_line_code(l, b, sizeof b, FL_CODE_TEST);
+    CHECK(strstr(b, "clip") == NULL, "the tests' code: no clip (%s)", b);
+    l->xf[0].p[0] = 40;   /* 200 %: twice its step */
+    gate_run();
+    CHECK(g_non == 4 && g_noff == 4 && g_off[0] - g_on[0] >= 12000 - 32 && g_off[0] - g_on[0] <= 12000 + 32, "GATE 200%%: %d offs, %llu frames", g_noff, (unsigned long long)(g_off[0] - g_on[0]));
+    {   /* steps 0 and 1 the same note at 200 %: the first runs under the second, one end sent, after the second's */
+        FlStep *s1 = &l->piece[0].step[1];
+        s1->on = 1; s1->deg = l->piece[0].step[0].deg;
+        gate_run();
+        CHECK(g_non == 5 && g_noff == 4 && g_off[0] >= g_on[1] + 12000 - 32, "legato, the same note: %d on %d off, the end at %llu", g_non, g_noff, (unsigned long long)g_off[0]);
+        s1->on = 0;
+    }
+    fl_xf_param_delta(&l->xf[0], 0, 5); CHECK(l->xf[0].p[0] == 40, "GATE tops at 200%%");
+    fl_xf_param_delta(&l->xf[0], 0, -50); CHECK(l->xf[0].p[0] == 1, "GATE bottoms at 5%%");
+    /* MOTION on the gate: a square over one bar, -100 points from 100 % */
+    l->xf[0].p[0] = 20;
+    fl_xf_init(&l->xf[1], FK_MOTION); l->nxf = 2;
+    fl_xf_param_delta(&l->xf[1], 0, 10); CHECK(l->xf[1].p[0] == FL_MOVE_GATE, "MOVES reaches GATE");
+    fl_xf_param_text(&l->xf[1], 0, b, 16); CHECK(!strcmp(b, "GATE"), "MOVES shows GATE: %s", b);
+    l->xf[1].p[1] = 4; l->xf[1].p[2] = 2; l->xf[1].p[3] = -18;   /* square; 1 bar; -90 points: 10 % first half, 190 % second */
+    {
+        int8_t mod[FL_LOCKS];
+        CHECK(fl_line_motion(l, 0.1, mod) == 0, "gate motion moves no macro");
+    }
+    CHECK(fl_line_gate(l, 0.1) == 10 && fl_line_gate(l, 0.6) == 190, "gate motion: %d, %d", fl_line_gate(l, 0.1), fl_line_gate(l, 0.6));
+    gate_run();
+    CHECK(g_non == 4 && g_off[0] - g_on[0] >= 600 - 32 && g_off[0] - g_on[0] <= 600 + 32, "moved gate, first half: %llu frames", (unsigned long long)(g_off[0] - g_on[0]));
+    fl_line_code(l, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, "/* GATE: ") != NULL, "gate motion code: %s", b);
+    /* LENGTH: one note held over 12 steps */
+    l->nxf = 0;
+    for (i = 0; i < FL_STEPS; i++) l->piece[0].step[i].on = 0;
+    l->piece[0].step[0].on = 1; l->piece[0].step[0].len = 12;
+    fl_line_code(l, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, "\"0@12 ~@4\"") != NULL, "length 12: %s", b);
+    gate_run();
+    CHECK(g_non == 1 && g_off[0] - g_on[0] >= 64800 - 32 && g_off[0] - g_on[0] <= 64800 + 32, "length 12: %llu frames", (unsigned long long)(g_off[0] - g_on[0]));
+}
+
 /* ---- saving ---- */
 
 static uint32_t srng = 7;
@@ -376,7 +442,7 @@ static void random_project(FlProject *p, int full)
                 FlStep *st = &pc->step[j];
                 if (!full && srnd(2)) continue;
                 st->on = (uint8_t)(full || srnd(2)); st->deg = (int8_t)(full ? 5 : srnd(73) - 24);
-                st->ratchet = (uint8_t)(1 + srnd(4)); st->len = (uint8_t)(1 + srnd(4)); st->chance = (uint8_t)(full ? 1 : srnd(4));
+                st->ratchet = (uint8_t)(1 + srnd(4)); st->len = (uint8_t)(1 + srnd(FL_STEPS)); st->chance = (uint8_t)(full ? 1 : srnd(4));
                 st->cond = (uint8_t)(full ? 1 : srnd(FL_CONDS));
                 st->chord[0] = (int8_t)(full || srnd(2) ? srnd(10) : FL_NO_NOTE); st->chord[1] = (int8_t)(full || srnd(2) ? srnd(10) : FL_NO_NOTE);
                 for (x = 0; x < FL_LOCKS; x++) st->lk[x] = (uint8_t)(full || srnd(2) ? srnd(201) : FL_LOCK_NONE);
@@ -431,6 +497,7 @@ int main(void)
     test_code();
     test_sched_more();
     test_extras();
+    test_gate();
     test_song();
     test_save();
     test_short_text();
