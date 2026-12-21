@@ -57,6 +57,9 @@ typedef struct {
     uint32_t toast_ms; char toast[40];   /* a word over the nodes for a moment (the sound changed) */
     int pend_off, pend_step;   /* STEP, a Pad: the step's own note key held: made a rest when let go, unless something was edited */
     int edited;             /* (a knob or SELECT turned while a key was held) */
+    int goto_held;          /* STEP, a Pad: GO TO held: the white keys are the steps */
+    int auto_next;          /* STEP, a Pad: a note entered moves the cursor on (by its length) when its key is let go */
+    int adv_id;             /* (that key, -1 none) */
     uint32_t shift_ms, home_ms;   /* when SHIFT, HOME went down (held alone a moment: the key map) */
     int help_off;           /* (a knob turned meanwhile: not shown) */
     int song_cur;           /* SONG: the cursor in its entries */

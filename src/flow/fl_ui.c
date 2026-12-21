@@ -108,7 +108,7 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
     u->active = 1;
     u->add_kind = FK_FAST;
     u->scene = -1;
-    u->pend_off = -1;
+    u->pend_off = -1; u->adv_id = -1;
     for (i = 0; i < 27; i++) u->live[i].note = -1;
     fl_project_init(&u->proj);
     k_theme(&u->th, K_THEME_DARK);
@@ -443,9 +443,66 @@ static void generate(FlUi *u)
     toast_show(u);
 }
 
+/* TIE: the note before the cursor held on over it, and on */
+static void step_tie(FlUi *u)
+{
+    FlPiece *P = pc(u);
+    int j;
+    for (j = u->cursor - 1; j >= 0 && !P->step[j].on; j--) {}
+    if (j < 0) { say(u, "NOTHING BEFORE IT TO TIE"); return; }
+    if (u->cursor - j + 1 > FL_STEPS) { say(u, "AS LONG AS A NOTE GETS"); return; }
+    P->step[j].len = (uint8_t)(u->cursor - j + 1);
+    P->step[u->cursor].on = 0;
+    fl_ui_publish(u);
+    say(u, "STEP %d.%d: TIED TO %d.%d", u->cursor / 4 + 1, u->cursor % 4 + 1, j / 4 + 1, j % 4 + 1);
+    cursor_move(u, 1);
+}
+
+/* SHIFT + pair 1: the piece's notes a scale degree down, up (all of them or none: none goes past the ends) */
+static int deg_ok(int d) { return d >= -24 && d <= 48; }
+static void piece_transpose(FlUi *u, int d)
+{
+    FlPiece *P = pc(u);
+    int i, k;
+    for (i = 0; i < FL_STEPS; i++) {
+        const FlStep *s = &P->step[i];
+        if (!deg_ok(s->deg + d)) { say(u, "AS FAR AS IT GOES"); return; }
+        for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE && !deg_ok(s->chord[k] + d)) { say(u, "AS FAR AS IT GOES"); return; }
+    }
+    for (i = 0; i < FL_STEPS; i++) {
+        FlStep *s = &P->step[i];
+        s->deg = (int8_t)(s->deg + d);
+        for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) s->chord[k] = (int8_t)(s->chord[k] + d);
+    }
+    fl_ui_publish(u);
+    if (stopped(u)) preview(u, u->cursor, -1);
+    say(u, "PIECE %c %s", 'A' + u->piece[u->line], d < 0 ? "DOWN A DEGREE" : "UP A DEGREE");
+}
+
+/* SHIFT + trio 2's first two: the piece's steps a step earlier, later (round its length); the cursor goes with its step */
+static void piece_rotate(FlUi *u, int d)
+{
+    FlPiece *P = pc(u);
+    const int len = P->len;
+    FlStep t[FL_STEPS];
+    int i;
+    if (len < 2) return;
+    for (i = 0; i < len; i++) t[(int)fl_mod64(i + d, len)] = P->step[i];
+    memcpy(P->step, t, sizeof t[0] * (size_t)len);
+    if (u->cursor < len) u->cursor = (int)fl_mod64(u->cursor + d, len);
+    fl_ui_publish(u);
+    say(u, "PIECE %c %s A STEP", 'A' + u->piece[u->line], d < 0 ? "EARLIER" : "LATER");
+}
+
 /* a Pad's note key let go: the step's own note, tapped (nothing edited while held), makes it a rest */
 static void step_release(FlUi *u, int id)
 {
+    if (id == 16 + BK_T2A) { u->goto_held = 0; return; }
+    if (id == u->adv_id) {   /* ADVANCE: on past the note just entered */
+        u->adv_id = -1;
+        if (ln(u)->kind == FK_PAD) cursor_move(u, clampi(pc(u)->step[u->cursor].len, 1, FL_STEPS));
+        return;
+    }
     if (id != u->pend_off) return;
     u->pend_off = -1;
     if (u->edited || ln(u)->kind != FK_PAD) return;
@@ -474,9 +531,14 @@ static void key_step(FlUi *u, int id)
         else if (b >= BK_P1A && b <= BK_P2B) { *lane = b - BK_P1A; if (stopped(u)) preview(u, -1, *lane); say(u, "LANE %s", LANE_NAME[*lane & 7]); }
         return;
     }
+    if (id < 16 && u->goto_held) {   /* GO TO held: the white keys are the steps */
+        if (id < P->len) { u->cursor = id; say(u, "STEP %d.%d", id / 4 + 1, id % 4 + 1); }
+        return;
+    }
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
         FlStep *s = &P->step[u->cursor];
         if (u->shift) chord_toggle(u, s, id);
+        else if (u->auto_next) { s->on = 1; s->deg = (int8_t)id; u->adv_id = id; }   /* (on when let go: the knobs still edit it while held) */
         else if (s->on && s->deg == id) { u->pend_off = id; u->pend_step = u->cursor; preview(u, u->cursor, -1); return; }   /* (a rest when let go, if only tapped) */
         else { s->on = 1; s->deg = (int8_t)id; }
         fl_ui_publish(u);
@@ -484,20 +546,26 @@ static void key_step(FlUi *u, int id)
         return;
     }
     if (u->shift && b == BK_P2A) { generate(u); return; }
+    if (u->shift && (b == BK_P1A || b == BK_P1B)) { piece_transpose(u, b == BK_P1A ? -1 : 1); return; }
+    if (u->shift && (b == BK_T2A || b == BK_T2B)) { piece_rotate(u, b == BK_T2A ? -1 : 1); return; }
     switch (b) {
     case BK_T1A: case BK_T1B: case BK_T1C: piece_keys(u, b); break;
-    case BK_P1A: u->cursor ^= 8; break;   /* the beat: 2 */
-    case BK_P1B: u->cursor ^= 4; break;   /*           1 */
-    case BK_T2A: cursor_move(u, -1); break;
-    case BK_T2B: cursor_move(u, 1); break;
+    case BK_P1A: cursor_move(u, -1); break;
+    case BK_P1B: cursor_move(u, 1); break;
+    case BK_T2A: u->goto_held = 1; break;   /* (held: the white keys are the steps) */
+    case BK_T2B: u->auto_next ^= 1; say(u, u->auto_next ? "ADVANCE ON: NOTES MOVE ON" : "ADVANCE OFF"); break;
+    case BK_P2A:   /* REST: the step empty, and on */
+        P->step[u->cursor].on = 0; fl_ui_publish(u);
+        say(u, "STEP %d.%d: REST", u->cursor / 4 + 1, u->cursor % 4 + 1);
+        cursor_move(u, 1);
+        break;
+    case BK_P2B: step_tie(u); break;
     case BK_T2C: {
         FlStep *s = &P->step[u->cursor];
         if (u->shift) { memset(s->lk, FL_LOCK_NONE, sizeof s->lk); say(u, "STEP %d: LOCKS CLEARED", u->cursor + 1); }   /* its locks */
         else { const int8_t deg = s->deg; step_clear(s); s->deg = deg; say(u, "STEP %d: RESET", u->cursor + 1); }
         fl_ui_publish(u);
         break; }
-    case BK_P2A: u->cursor ^= 2; break;   /* the sixteenth: 2 */
-    case BK_P2B: u->cursor ^= 1; break;   /*                1 */
     default: break;
     }
 }
@@ -888,7 +956,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
         case FL_VIEW_KEYS: key_keys(u, id, down); break;
         default: if (down) key_step(u, id); else step_release(u, id); break;
         }
-        if (!u->keys_down) { u->step_page = 0; u->edited = 0; u->pend_off = -1; }
+        if (!u->keys_down) { u->step_page = 0; u->edited = 0; u->pend_off = -1; u->goto_held = 0; u->adv_id = -1; }
         return 1;
     }
     case K_ACT_KNOB_TURN: case K_ACT_PARAM_DELTA: {
@@ -982,9 +1050,9 @@ int fl_ui_action(FlUi *u, const KAction *e)
 #define HELP_MS 450u
 typedef struct { const char *k[10], *s[10], *foot[4]; } Help;   /* the black keys left to right (not SHIFT), with SHIFT, then the rest */
 static const Help HELP_PAD = {
-    {"PIECE <", "PIECE >", "COPY>NEXT", "BIT 8", "BIT 4", "STEP <", "STEP >", "RESET", "BIT 2", "BIT 1"},
-    {"COPY", "PASTE", "CLEAR", "", "", "", "", "UNLOCK", "MAKE UP", ""},
-    {"BITS: STEP IN BINARY. WHITE: ITS NOTE", "TAP ITS NOTE: REST. SHIFT+WHITE: CHORD", "HOLD A KEY: KNOBS EDIT IT", "HOLD A KEY + SELECT: VELOCITY/NUDGE"}};
+    {"PIECE <", "PIECE >", "COPY>NEXT", "STEP <", "STEP >", "GO TO", "ADVANCE", "RESET", "REST", "TIE"},
+    {"COPY", "PASTE", "CLEAR", "TRANSP -", "TRANSP +", "ROTATE <", "ROTATE >", "UNLOCK", "MAKE UP", ""},
+    {"WHITE: THE STEP'S NOTE. SHIFT: CHORD", "HOLD GO TO + WHITE: JUMP TO THAT STEP", "HOLD A KEY: KNOBS EDIT IT", "HOLD A KEY + SELECT: VELOCITY/NUDGE"}};
 static const Help HELP_BEAT = {
     {"PIECE <", "PIECE >", "COPY>NEXT", "BD", "SD", "CH", "OH", "CP", "LT", "HT"},
     {"COPY", "PASTE", "CLEAR", "", "", "", "", "CLR LANE", "MAKE UP", "RIM"},
@@ -1077,8 +1145,9 @@ int fl_ui_key_level(FlUi *u, int id)
         if (b == BK_P2B && lane == 7) return FULL / 2;
         return b >= BK_P1A && b <= BK_P2B && b - BK_P1A == lane ? FULL / 2 : 0;
     }
-    {   /* a Pad: the white keys the selected step's note (its chord's at half), the black keys its place in binary */
+    {   /* a Pad: the white keys the selected step's note (its chord's at half); GO TO held: the steps, as a Beat's */
         const FlStep *s = &P->step[u->cursor];
+        if (id < 16 && u->goto_held) return id >= P->len ? 0 : id == u->cursor ? FULL : P->step[id].on ? FULL / 4 : 0;
         if (id < 16) {
             int k;
             if (!s->on) return 0;
@@ -1086,13 +1155,9 @@ int fl_ui_key_level(FlUi *u, int id)
             for (k = 0; k < FL_CHORD; k++) if (s->chord[k] == id) return FULL / 2;
             return 0;
         }
-        switch (b) {
-        case BK_P1A: return u->cursor & 8 ? FULL : 0;
-        case BK_P1B: return u->cursor & 4 ? FULL : 0;
-        case BK_P2A: return u->cursor & 2 ? FULL : 0;
-        case BK_P2B: return u->cursor & 1 ? FULL : 0;
-        default: return 0;
-        }
+        if (b == BK_T2A) return u->goto_held ? FULL : 0;
+        if (b == BK_T2B) return u->auto_next ? FULL / 2 : 0;
+        return 0;
     }
 }
 

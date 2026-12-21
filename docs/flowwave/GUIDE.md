@@ -50,13 +50,22 @@ and K2 the NUDGE (a little early or late).
 2. The cards along the bottom show the line's STEPS, OCT, SCALE and KEY. Turn **K2** down to octave 2.
 3. A Pad piece is 16 steps, and the white keys are notes (scale degrees 0–15), not steps. So first pick a step, then
    give it a note:
-   - **trio 2**'s first two keys move the step left and right. The header reads `STEP 1.1` (beat 1, sixteenth 1).
-   - Or jump there in binary: **pair 1** flips the beat (8, 4) and **pair 2** the sixteenth (2, 1).
+   - **Pair 1** moves the step left and right. The header reads `STEP 1.1` (beat 1, sixteenth 1).
+   - Or hold **GO TO** (trio 2's first key): while it's held the white keys are the 16 steps, lit where there are
+     notes, as on a BEAT line. Tap one to go there.
    - Press a white key: that step now plays that note, and you hear it.
 4. Put notes on steps 1, 5, 9 and 13 (`STEP 1.1`, `2.1`, `3.1`, `4.1`).
 
-To remove a note, tap its own (lit) white key again: the step becomes a rest. To change a step's details,
-**hold its lit note key** and turn the knobs, and it stays a note:
+Quicker, for a whole line: turn on **ADVANCE** (trio 2's second key). Each note you play then moves the cursor on, and
+**pair 2** fills in the gaps: **REST** leaves a step empty and **TIE** holds the note before over it. So white 1,
+white 3, REST, white 5, TIE, TIE is a bar's start in six presses. Hold a note key and turn K3 before letting go, and
+the cursor jumps past its whole length.
+
+To vary a piece, especially a copy (section 5): **SHIFT + pair 1** moves all its notes a scale degree down or up, and
+**SHIFT + trio 2**'s first two keys rotate it a step earlier or later.
+
+To remove a note, tap its own (lit) white key again: the step becomes a rest (with ADVANCE on, use REST). To change a
+step's details, **hold its lit note key** and turn the knobs, and it stays a note:
 
 - K1 COND: play only on some of the piece's turns (`2:4` = the second of every four)
 - K2 RATCHET: repeat it 2–4 times within the step
