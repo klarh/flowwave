@@ -21,7 +21,7 @@ static const char *const KN_ORGAN_N_OPERC[] = {"OFF", "2ND", "3RD", 0};
 static const char *const KN_ORGAN_N_OPVOL[] = {"NORM", "SOFT", 0};
 static const char *const KN_ORGAN_N_OPDCY[] = {"FAST", "SLOW", 0};
 static const char *const KN_FM2_N_RATIO[] = {"1/2", "1", "2", "3", "4", "6", "8", "16", 0};
-static const char *const KN_DRUM_N_PIECE[] = {"T8 BD", "T9 BD", "K5 BD", "T8 SD", "T9 SD", "K7 SD", "T8 TOM", "T9 TOM", "K7 TOM", "T8 CNG", "T8 RS", "T9 RS", "K5 RS", "T8 CL", "K5 CL", "T8 CP", "K7 CP", "T8 CB", "K5 CB", "T8 MA", "V1 SHA", "T8 CH", "T8 OH", "K5 CH", "K5 OH", "K7 CH", "K7 OH", "K5 CY", "K7 CY", "V1 PO", "V1 PI", "SP BD", "SP CH", "SP OH", "TP ZP", 0};
+static const char *const KN_DRUM_N_PIECE[] = {"T8 BD", "T9 BD", "K5 BD", "T8 SD", "T9 SD", "K7 SD", "T8 TOM", "T9 TOM", "K7 TOM", "T8 CNG", "T8 RS", "T9 RS", "K5 RS", "T8 CL", "K5 CL", "T8 CP", "K7 CP", "T8 CB", "K5 CB", "T8 MA", "V1 SHA", "T8 CH", "T8 OH", "K5 CH", "K5 OH", "K7 CH", "K7 OH", "K5 CY", "K7 CY", "V1 PO", "V1 PI", "SP BD", "SP CH", "SP OH", "TP ZP", "8B BD", "8B SD", "8B CH", "8B OH", "8B CP", "8B TOM", "8B CY", "8B BL", 0};
 
 const KEngine K_ENGINE[K_ENGINE_COUNT] = {
     {"Retro", K_UID('K', 'A', 'N', 'L'), {"PITCH", "OSC", "SUB"}, {
@@ -154,7 +154,7 @@ const KEngine K_ENGINE[K_ENGINE_COUNT] = {
         {"FADE", 1, 0, 127, 13, 0, 0},
     }, 0, {0}, {0, 1, 3, 9}, 12, 8, 13, 0, k_tile_formant},
     {"Drum", K_UID('D', 'R', 'U', 'M'), {"LANE", "KIT", ""}, {
-        {"PIECE", 8, 0, 34, 0, KN_DRUM_N_PIECE, 0},
+        {"PIECE", 8, 0, 42, 0, KN_DRUM_N_PIECE, 0},
         {"LVL", 1, 0, 127, 100, 0, 0},
         {"PAN", 16, 0, 100, 50, 0, 0},
         {"TUNE", 16, 0, 127, 64, 0, 0},

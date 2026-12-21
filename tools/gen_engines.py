@@ -163,7 +163,8 @@ OWN_FIRST = [next(o for o in OWN_FIRST if o["name"] == n) for n in ("ANALOG", "P
 DRUM_PIECES = ["T8 BD", "T9 BD", "K5 BD", "T8 SD", "T9 SD", "K7 SD", "T8 TOM", "T9 TOM", "K7 TOM", "T8 CNG", "T8 RS", "T9 RS", "K5 RS",
                "T8 CL", "K5 CL", "T8 CP", "K7 CP", "T8 CB", "K5 CB", "T8 MA", "V1 SHA", "T8 CH", "T8 OH", "K5 CH", "K5 OH", "K7 CH",
                "K7 OH", "K5 CY", "K7 CY", "V1 PO", "V1 PI",
-               "SP BD", "SP CH", "SP OH", "TP ZP"]   # (src/drum_kreisel.c DP[], in its order; tests/audio_test.c checks; SP: the samples, assets/drums)
+               "SP BD", "SP CH", "SP OH", "TP ZP",
+               "8B BD", "8B SD", "8B CH", "8B OH", "8B CP", "8B TOM", "8B CY", "8B BL"]   # (src/drum_kreisel.c DP[], in its order; tests/audio_test.c checks; SP: the samples, assets/drums)
 # Kreisel's DRUM (src/drum_kreisel.c): eight lanes, each a piece after the owner's JRMS models (T8 T9 K5 K7 V1). Its first ten are
 # the lane in hand's (the core keeps them per lane: KApp.lane_p; kreisel.c DRUM_LANE says which), all on SOUND, in its rows: PIECE LVL PAN |
 # TUNE TONE DCAY CLIK | ATK PDEP PTIM. The rest are the kit's, on EDIT: KTUN KDCY CRSH HUMN. No ENV or LFO page (k_page_unused).

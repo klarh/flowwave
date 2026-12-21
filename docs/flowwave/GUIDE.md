@@ -71,6 +71,10 @@ key** adds or removes that note as a chord tone on the step.
 **PRESETS** steps through the instrument's sounds, and the line's card shows the preset's name. SOUND, ENV, LFO and FX
 open Fune's own pages for the line's instrument. **HOME** comes back to the sequencer.
 
+For chiptune: on a synth line, the **Lofi** engine (SOUND, then the engine) is a game console's voice: try its Chip Lead,
+Bass Line and Arp Run presets, and lock DUTY per step (hold a note key, add SHIFT, turn K1). On the drum line, PRESETS
+reaches the **Chip** kit: 8-bit drums whose hats are the old consoles' metallic noise.
+
 Lines share the 4 instruments, so line 5 also plays the drum kit and line 6 the same synth as line 2. Two lines on one
 synth also share its sound. To move a line to another instrument, put the focus on its source and turn **ALGORITHM**.
 

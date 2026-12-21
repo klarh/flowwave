@@ -13,10 +13,15 @@
  * Included by kreisel_audio.c. */
 
 /* ----------------------------------------------------------- recipes --- */
-enum { DW_SINE, DW_TRI, DW_SQR };                         /* an oscillator's wave */
+enum { DW_SINE, DW_TRI, DW_SQR,                          /* an oscillator's wave */
+       DW_P12, DW_P25, DW_P50, DW_STRI };                 /* the chips': pulses of 12.5, 25, 50 %, a triangle of 16 steps, none band-limited */
 enum { DF_NONE, DF_LP, DF_BP, DF_HP };                    /* a filter's mode */
 enum { DC_NONE, DC_SOFT, DC_ASYM };                       /* the clip */
-enum { TK_NONE, TK_NOISE, TK_CLICK, TK_METAL, TK_BAND, TK_SWEEP, TK_MIX, TK_TILT };   /* what TONE moves */
+enum { TK_NONE, TK_NOISE, TK_CLICK, TK_METAL, TK_BAND, TK_SWEEP, TK_MIX, TK_TILT, TK_CLOCK };   /* what TONE moves (TK_CLOCK: the chip
+                                                                                                   * noise's clock, +-2 octaves) */
+enum { DN_WHITE, DN_LONG, DN_SHORT };                     /* a noise path: white, or a chip's shift register, 15 or 7 bits long */
+#define DC_FRAMES 1u                                      /* a chip piece: its pitch moves once a frame (60 a second) */
+#define DC_STEPS 2u                                       /*   its envelopes in 16 steps */
 /* TK_TILT: under the middle the output's low-pass falls to tlo Hz at 0 (from the piece's own lp, else from 32 tlo, at most 20 kHz),
  * over it a high-pass rises to thi Hz at 127 (from thi / 32); even in octaves, both one-pole with exact coefficients (dlp_k). The
  * middle: neither, the piece as it is. (TONE once moved a low-pass from tlo to thi on a squared curve, its coefficient 2 pi f / fs:
@@ -26,7 +31,8 @@ enum { TK_NONE, TK_NOISE, TK_CLICK, TK_METAL, TK_BAND, TK_SWEEP, TK_MIX, TK_TILT
 typedef struct { uint16_t dly, att, hold, tau, cut, tau2; uint8_t fl; } dpe_t;
 typedef struct { uint8_t wave; uint16_t f4; int16_t lvl, pamt; uint16_t ptau; dpe_t e; } dpo_t;
 typedef struct { uint8_t m1, q1; uint16_t f1; uint8_t m2, q2; uint16_t f2; } dpf_t;   /* q: Q x 10 */
-typedef struct { dpf_t f; int16_t lvl; dpe_t e; uint8_t teeth; } dpn_t;               /* teeth: 0 none, else a DP_TEETH row + 1 */
+typedef struct { dpf_t f; int16_t lvl; dpe_t e; uint8_t teeth, lfsr; uint16_t clk; } dpn_t;   /* teeth: 0 none, else a DP_TEETH row + 1;
+                                                                                             * lfsr DN_*, clocked clk Hz */
 typedef struct { uint8_t n, sine, duty, xr; uint16_t hz[8]; dpf_t f; int16_t lvl; uint8_t drive; dpe_t e; } dpm_t;
 typedef struct {
     const char *name; char lab[3];
@@ -37,6 +43,7 @@ typedef struct {
     uint8_t choke;                                         /* 1 closes the track's open hats, 2 an open hat */
     int16_t gain;
     uint8_t smp;                                           /* a sample piece: K_DRUM_SAMPLE[smp - 1] (drum_samples.c); 0 a recipe */
+    uint8_t chip;                                          /* DC_FRAMES, DC_STEPS */
 } dpiece_t;
 #include "drum_samples.c"                                  /* (the samples, made by tools/gen_drum_samples.py) */
 #include "k_interp.h"
@@ -50,6 +57,8 @@ typedef struct {
 #define FLT(m1, f1, q1, m2, f2, q2) {m1, (uint8_t)((q1) * 10), f1, m2, (uint8_t)((q2) * 10), f2}
 #define NOI(f, l, e, th) {f, LV(l), e, th}
 #define NOF FLT(DF_NONE, 0, 0, DF_NONE, 0, 0)
+#define LFS(mode, hz, l, e, th) {NOF, LV(l), e, th, mode, hz}   /* a chip's noise: its shift register clocked at hz */
+#define CHIP (DC_FRAMES | DC_STEPS)
 
 /* a clap's teeth: up to eight strikes (time, level) */
 typedef struct { uint8_t n; uint16_t t[8]; int16_t l[8]; uint16_t tau; } dteeth_t;
@@ -140,6 +149,20 @@ static const dpiece_t DP[] = {
     {"SP OH", "OH", {{0}}, {{NOF}}, {0}, DC_NONE, 0, 0, 0, TK_TILT, 5700, 8000, 12, 2, LV(2.2), 3},
     /* TP-1 ("Techno Pop 1": no machine, the owner's): a zap, a sine dropping ~3 octaves in ~20 ms; TONE how far it falls */
     {"TP ZP", "ZP", {OSC(DW_SINE, 120, 1.0, 7.9, 18, EXPD(140))}, {{NOF}}, {0}, DC_SOFT, 3, 0, 0, TK_SWEEP, 0, 0, 12, 0, LV(1.2)},
+    /* 8B: the 8-bit consoles' drums (flowwave's, 2026-12-20): a triangle of 16 steps, pulses and the shift register's noise, none
+     * band-limited; the pitch moving once a frame and the level in 16 steps, as the chips' were. TONE the noise's clock (TK_CLOCK)
+     * or how far the pitch falls (TK_SWEEP) */
+    {"8B BD", "BD", {OSC(DW_STRI, 52, 1.0, 7.0, 22, EXPD(95))}, {LFS(DN_LONG, 3500, .35, EXPD(5), 0)}, {0},
+        DC_NONE, 0, 0, 0, TK_SWEEP, 0, 0, 12, 0, LV(.95), 0, CHIP},
+    {"8B SD", "SD", {OSC(DW_STRI, 185, .7, 1.0, 12, EXPD(22))}, {LFS(DN_LONG, 11000, .8, EXPD(55), 0)}, {0},
+        DC_NONE, 0, 0, 0, TK_CLOCK, 0, 0, 12, 0, LV(1.0), 0, CHIP},
+    {"8B CH", "CH", {{0}}, {LFS(DN_SHORT, 18000, .6, EXPD(14), 0)}, {0}, DC_NONE, 0, 0, 1500, TK_CLOCK, 0, 0, 12, 1, LV(2.8), 0, CHIP},
+    {"8B OH", "OH", {{0}}, {LFS(DN_SHORT, 15000, .6, EXPD(130), 0)}, {0}, DC_NONE, 0, 0, 1500, TK_CLOCK, 0, 0, 12, 2, LV(1.8), 0, CHIP},
+    {"8B CP", "CP", {{0}}, {LFS(DN_LONG, 7000, 1.0, ENV(0, 0, 0, 3, 0, 0, 0), 1), LFS(DN_LONG, 7000, .7, ENV(30, 0, 0, 60, 0, 0, DE_DECAY), 0)},
+        {0}, DC_NONE, 0, 0, 600, TK_CLOCK, 0, 0, 12, 0, LV(.95), 0, CHIP},
+    {"8B TOM", "TM", {OSC(DW_STRI, 110, 1.0, 1.6, 70, EXPD(130))}, {{NOF}}, {0}, DC_NONE, 0, 0, 0, TK_SWEEP, 0, 0, 12, 0, LV(.65), 0, CHIP},
+    {"8B CY", "CY", {{0}}, {LFS(DN_LONG, 9000, .7, EXPD(400), 0)}, {0}, DC_NONE, 0, 0, 2000, TK_CLOCK, 0, 0, 12, 0, LV(1.1), 0, CHIP},
+    {"8B BL", "BL", {OSC(DW_P12, 1047, .6, 1.0, 9, EXPD(40))}, {{NOF}}, {0}, DC_NONE, 0, 0, 0, TK_SWEEP, 0, 0, 12, 0, LV(1.0), 0, CHIP},
 };
 #pragma GCC diagnostic pop
 #define DP_COUNT ((int)(sizeof DP / sizeof DP[0]))
@@ -407,6 +430,14 @@ static void drum_on(KAudio *a, int t, int lane)
         if (!P->o[0].f4) { f1 = k_umulsh(f1, tr2, 16); f2 = k_umulsh(f2, tr2, 16); }   /* (no oscillator: TUNE moves the noise, half as far) */
         if (P->tone == TK_BAND) { const uint32_t b = dexp2_q16((tone - 64) * 1024); f1 = k_umulsh(f1, b, 16); f2 = k_umulsh(f2, b, 16); }
         v->nlvl[i] = (int16_t)lvl;
+        v->lfsr[i] = 0;
+        if (n->lfsr) {   /* a chip's noise: the register full, its clock moved by TUNE (all the way: it is the pitch) and TK_CLOCK's TONE */
+            uint32_t hz = k_umulsh(n->clk, tr, 16);
+            if (P->tone == TK_CLOCK) hz = k_umulsh(hz, dexp2_q16((tone - 64) * 2048), 16);
+            v->lfsr[i] = (uint16_t)(n->lfsr == DN_SHORT ? 0x7F | 0x8000u : 0x7FFF | 0x8000u);   /* (bit 15: short or long) */
+            v->nph[i] = 0;
+            v->ninc[i] = (hz > 40000u ? 40000u : hz < 30u ? 30u : hz) * 97392u;
+        }
         v->nm[i][0] = n->f.m1; v->nm[i][1] = n->f.m2;
         if (n->f.m1) dsvf_set(&v->nf[i][0], f1, n->f.q1);
         if (n->f.m2) dsvf_set(&v->nf[i][1], f2, n->f.q2);
@@ -468,11 +499,13 @@ static void drum_on(KAudio *a, int t, int lane)
             if (k > v->hpk) v->hpk = k;
         }
     }
+    v->blocks = 0;
     a->triggers[t]++;
     a->last_trigger_frame[t] = a->frame;
 }
 
 /* ------------------------------------------------------------ render --- */
+#define DFRAME 23   /* blocks a chip's frame: 44100 / 60 / 32 */
 #if K_DRUM_METAL_BLEP
 /* a metal square's polyBLEP (two samples an edge), +-8192: p its phase, q = p - duty, k its step (< 2^31). A jump J has J/2 (1 - u)^2
  * added before it and taken after, u the time to or from it in samples */
@@ -492,7 +525,10 @@ static inline int32_t dosc(int w, uint32_t ph)
 {
     if (w == DW_SINE) return sine_i(ph);
     if (w == DW_TRI) { int32_t x = (int32_t)(ph >> 15) - 65536; return (x < 0 ? -x : x) - 32768; }   /* +-32767 */
-    return (int32_t)ph < 0 ? -26000 : 26000;
+    if (w == DW_STRI) { const int32_t k = (int32_t)(ph >> 27); return ((k < 16 ? k : 31 - k) - 8) * 4096 + 2048; }   /* 16 steps, +-30720 */
+    if (w == DW_P12) return ph < 0x20000000u ? 26000 : -26000;
+    if (w == DW_P25) return ph < 0x40000000u ? 26000 : -26000;
+    return (int32_t)ph < 0 ? -26000 : 26000;   /* (DW_P50 too: DW_SQR's band-limited one is drawn in drum_block1) */
 }
 /* one block of a drum voice added into out; 0 when it has ended */
 /* a sample piece's block: the sample read at its speed (between its points a Hermite cubic, k_interp.h; on the FM-1 a line: its
@@ -557,6 +593,7 @@ static int drum_block1(KDrumVoice *v, int32_t *out)
         a0[c] = v->e[c].v >> 15;
         denv_block(&v->e[c]);
         da[c] = ((v->e[c].v >> 15) - a0[c]) / CTL;
+        if (P->chip & DC_STEPS) { a0[c] = ((a0[c] + 1024) >> 11) << 11; da[c] = 0; }   /* (16 steps of 2048, Q15: no ramp) */
         if (v->e[c].v > (1 << 17) || v->e[c].t <= v->e[c].dly + v->e[c].hold) live = 1;
     }
     if (!live) { v->active = 0; return 0; }
@@ -565,7 +602,8 @@ static int drum_block1(KDrumVoice *v, int32_t *out)
         if (inc[c] && v->pe[c]) {
             if (v->pe[c] > 0) inc[c] += k_umulsh(inc[c], (uint32_t)v->pe[c], 12);
             else inc[c] -= k_umulsh(inc[c], (uint32_t)-v->pe[c], 12);   /* (PDEP's rise from under the note: pe > -4096) */
-            v->pe[c] = k_mulsh(v->pe[c], (int32_t)v->kp[c], 16);
+            if (!(P->chip & DC_FRAMES)) v->pe[c] = k_mulsh(v->pe[c], (int32_t)v->kp[c], 16);
+            else if (v->blocks % DFRAME == DFRAME - 1) { int k; for (k = 0; k < DFRAME; k++) v->pe[c] = k_mulsh(v->pe[c], (int32_t)v->kp[c], 16); }   /* (a frame's fall at once) */
         }
     }
     for (i = 0; i < CTL; i++) acc[i] = 0;
@@ -576,7 +614,7 @@ static int drum_block1(KDrumVoice *v, int32_t *out)
         const int w = P->o[c].wave;
         if (!inc[c]) continue;
         if (v->e[c].t <= v->e[c].dly) { v->ph[c] = 0; continue; }       /* (waits, its phase at 0: the shell's late start) */
-        if (w == DW_SQR)   /* (band-limited: its two edges a polyBLEP each, as RETRO's pulse; +-26000 as the plain one was) */
+        if (w == DW_SQR && !P->chip)   /* (band-limited: its two edges a polyBLEP each, as RETRO's pulse; +-26000 as the plain one was) */
             for (i = 0; i < CTL; i++, g += d) { acc[i] += (((-(osc_pulse(ph, inc[c], 0x80000000u) * 26000 >> 14)) * l >> 12) * g) >> 15; ph += inc[c]; }
         else
             for (i = 0; i < CTL; i++, g += d) { acc[i] += (((dosc(w, ph) * l) >> 12) * g) >> 15; ph += inc[c]; }
@@ -587,6 +625,25 @@ static int drum_block1(KDrumVoice *v, int32_t *out)
         const int32_t l = v->nlvl[c];
         const int m1 = v->nm[c][0], m2 = v->nm[c][1];
         if (!l || (!g && !d)) continue;
+        if (v->lfsr[c]) {   /* a chip's: bit 0 of the register, stepped each time its clock turns (bit 15 marks the short one) */
+            uint32_t r = v->lfsr[c], ph = v->nph[c];
+            const uint32_t ni = v->ninc[c];
+            for (i = 0; i < CTL; i++, g += d) {
+                int32_t x, y;
+                if ((ph += ni) < ni) {
+                    const uint32_t b = (r ^ (r >> 1)) & 1u;
+                    r = ((r & 0x7FFFu) >> 1) | (b << 14) | (r & 0x8000u);
+                    if (r & 0x8000u) r = (r & ~0x40u) | (b << 6);
+                }
+                x = r & 1u ? -16384 : 16384;
+                if (m1) x = dsvf(&v->nf[c][0], m1, x, s0);
+                if (m2) x = dsvf(&v->nf[c][1], m2, x, s1);
+                y = clamp((x * l) >> 12, -65535, 65535);                /* (a square's power: half white's x 2) */
+                acc[i] += (y * (g >> 1)) >> 14;
+            }
+            v->lfsr[c] = (uint16_t)r; v->nph[c] = ph;
+            continue;
+        }
         for (i = 0; i < CTL; i++, g += d) {
             int32_t x = (int32_t)drng(&v->rng) >> 17, y;                /* white, +-16384 */
             if (m1) x = dsvf(&v->nf[c][0], m1, x, s0);
@@ -646,6 +703,7 @@ static int drum_block1(KDrumVoice *v, int32_t *out)
         out[i] += mulq15(s, VOICE_FS);
     }
     v->age = (uint8_t)(v->age + 1 > 250 ? 250 : v->age + 1);
+    if (v->blocks < 0xFFFFu) v->blocks++;
     return 1;
 }
 /* a voice's block; its slot's last output kept for a steal */

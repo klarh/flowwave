@@ -82,7 +82,7 @@ static inline int k_fx_store_param(int slot, int param)
 #define K_LANE_ENV 5          /* lane_p: where a lane's ENV values start (ATK PDEP PTIM CLIK) */
 #define K_LANE_PAN 9          /* lane_p: its PAN, 0 left .. 50 centre .. 100 right */
 #define K_LANE_VALS 10        /* lane_p: the values a lane keeps */
-#define K_DRUM_PIECES 35     /* the pieces a drum lane can pick (drum_kreisel.c DP[], the DRUM engine's PIECE names): 31 recipes, 3 samples, TP ZP */
+#define K_DRUM_PIECES 43     /* the pieces a drum lane can pick (drum_kreisel.c DP[], the DRUM engine's PIECE names): 31 recipes, 3 samples, TP ZP, 8 chip (8B) */
 #define K_PALETTE 8          /* the colours a track can take (HOME: TRACK COLOR): the owner's table */
 
 typedef enum {

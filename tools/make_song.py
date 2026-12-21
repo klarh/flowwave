@@ -22,7 +22,8 @@ from pathlib import Path
 PIECES = {name: i for i, name in enumerate((   # DRUM's pieces, in src/engines_data.c's order (KN_DRUM_N_PIECE)
     "T8 BD", "T9 BD", "K5 BD", "T8 SD", "T9 SD", "K7 SD", "T8 TOM", "T9 TOM", "K7 TOM", "T8 CNG", "T8 RS", "T9 RS", "K5 RS",
     "T8 CL", "K5 CL", "T8 CP", "K7 CP", "T8 CB", "K5 CB", "T8 MA", "V1 SHA", "T8 CH", "T8 OH", "K5 CH", "K5 OH", "K7 CH",
-    "K7 OH", "K5 CY", "K7 CY", "V1 PO", "V1 PI", "SP BD", "SP CH", "SP OH", "TP ZP"))}
+    "K7 OH", "K5 CY", "K7 CY", "V1 PO", "V1 PI", "SP BD", "SP CH", "SP OH", "TP ZP",
+               "8B BD", "8B SD", "8B CH", "8B OH", "8B CP", "8B TOM", "8B CY", "8B BL"))}
 
 
 def param_id(name):

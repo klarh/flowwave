@@ -60,6 +60,9 @@ typedef struct {
     int32_t lpk, hpk, lp, hp;        /* the output one-poles */
     int32_t clk;                     /* the lane's CLIK: a noise burst at the strike, Q15, falling ~1 ms */
     int16_t pan_l, pan_r;            /* the lane's PAN as two gains, Q12 (4096 both at the centre: as loud as before) */
+    uint16_t lfsr[2];                /* a chip noise path's shift register (0: white noise), */
+    uint32_t nph[2], ninc[2];        /* its clock's phase and step */
+    uint16_t blocks;                 /* blocks since the strike (a chip piece's frames) */
 } KDrumVoice;
 
 typedef struct {

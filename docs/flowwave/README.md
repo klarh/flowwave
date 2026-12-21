@@ -99,6 +99,11 @@ fewer overlapping notes.
 - **Lines:** 8 of them, each playing one instrument. Several lines can share an instrument, for example a kick line and
   a hat line on the drum kit, or a bass and a counter-line on one synth. A line's kind follows its instrument: a drum
   kit plays a BEAT (drum lanes), a synth plays a PAD (scale degrees).
+- **Chip sounds:** the Lofi engine is a game console's voice (pulses of four widths, a stepped triangle, the short and long
+  noise, sweeps and arps a frame at a time; its locks are DUTY CRSH ATK REL), and Trio a three-voice home computer's.
+  The drum kit's eight 8B pieces (8B BD SD CH OH CP TOM CY BL) are chip drums: a 16-step triangle, pulses and the shift
+  register's noise (the hats on its short, metallic loop), the pitch moving once a frame and the level in 16 steps. TONE
+  moves their noise's clock or how far the pitch falls. The kit preset **Chip** puts them on all eight lanes.
 - **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
 - **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length (held over 1–16 steps), chance, a condition, four locks, a
   velocity (NORM, ACC 127, SOFT 60) and a nudge (±3/6 of a 16th). BEAT steps have the locks, velocity and nudge.
