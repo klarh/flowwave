@@ -78,7 +78,9 @@ key** adds or removes that note as a chord tone on the step.
 
 ## 3. Sounds
 
-**PRESETS** steps through the instrument's sounds, and the line's card shows the preset's name. SOUND, ENV, LFO and FX
+A new project starts with a kit and three synths: instrument 1 the **Classic** kit, 2 **Fat Bass**, 3 **E.Piano** and
+4 **Saw Lead**. **PRESETS** steps through the instrument's sounds, and the line's card shows the preset's name. A kit
+steps through the kits only, and a synth through the synths' sounds, so the drum line stays a drum line. SOUND, ENV, LFO and FX
 open Fune's own pages for the line's instrument. **HOME** comes back to the sequencer.
 
 For chiptune: on a synth line, the **Lofi** engine (SOUND, then the engine) is a game console's voice: try its Chip Lead,

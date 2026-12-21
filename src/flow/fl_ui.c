@@ -54,6 +54,23 @@ static int drum_engine(void)
     return -1;
 }
 
+/* a first start's sounds: each instrument a named preset (PRESETS - then + comes back to it), a kit, a bass, keys, a lead.
+ * Only on an instrument as k_init left it (its engine's defaults, no preset): a song or session loaded keeps its own. */
+static void start_sound(KApp *a, int t)
+{
+    static const char *const START[4][2] = {{"Drum", "Classic"}, {"Retro", "Fat Bass"}, {"Digital", "E.Piano"}, {"Retro", "Saw Lead"}};
+    const KEngine *k = k_engine_at(a->sound[t]);
+    int e, i;
+    if (t >= 4 || a->factory[t] >= 0 || a->preset_slot[t] >= 0) return;
+    for (i = 0; i < k->nparams; i++) if (a->params[t][K_PAGE_SOUND][4 + i] != k->edit[i].def) return;   /* (its sound changed) */
+    for (e = 0; e < k_engine_count(); e++) {
+        if (strcmp(k_engine_at(e)->name, START[t][0])) continue;
+        k_track_engine(a, t, e);
+        for (i = 0; i < k_factory_count(k_engine_uid(e)); i++)
+            if (!strcmp(k_factory_name(k_engine_uid(e), i), START[t][1])) { k_factory_apply(a, t, i); return; }
+    }
+}
+
 /* a line's kind follows its instrument (a drum kit plays a Beat); 1 if any changed */
 static int kinds_follow(FlUi *u)
 {
@@ -121,6 +138,7 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
         if (beat > pad && !engine_drum(u, i) && drum_engine() >= 0) k_track_engine(app, i, drum_engine());
         else if (pad > beat && engine_drum(u, i)) k_track_engine(app, i, 0);
     }
+    if (!app->song_from) for (i = 0; i < FL_INSTR && i < K_TRACKS; i++) start_sound(app, i);
     kinds_follow(u);
     fl_ui_publish(u);
     return 1;
@@ -1041,10 +1059,18 @@ int fl_ui_action(FlUi *u, const KAction *e)
     case K_ACT_SOUND_DELTA:   /* PRESETS: the instrument's sound (Fune's list: every engine's presets, then the user's, round the end) */
         if (!e->a || ln(u)->inst >= K_TRACKS) return 1;
         u->app->track = ln(u)->inst;
-        if (k_save_preset_step(u->app, e->a) < 0 && u->app->preset_dirty[ln(u)->inst]) {   /* (edited on Fune's pages: once more lets it go) */
-            snprintf(u->toast, sizeof u->toast, "SOUND EDITED: AGAIN TO LEAVE");
-            u->toast_ms = u->now_ms ? u->now_ms : 1;
-            return 1;
+        {
+            const int drum = engine_drum(u, ln(u)->inst);
+            int n;
+            if (k_save_preset_step(u->app, e->a) < 0) {
+                if (u->app->preset_dirty[ln(u)->inst]) {   /* (edited on Fune's pages: once more lets it go) */
+                    snprintf(u->toast, sizeof u->toast, "SOUND EDITED: AGAIN TO LEAVE");
+                    u->toast_ms = u->now_ms ? u->now_ms : 1;
+                }
+                return 1;
+            }
+            for (n = 0; n < 255 && engine_drum(u, ln(u)->inst) != drum; n++)   /* the kits for a kit, the synths' sounds for a synth */
+                if (k_save_preset_step(u->app, e->a) < 0) break;
         }
         kinds_follow(u);   /* (a drum kit's preset makes a Beat of each line on it) */
         sound_toast(u);

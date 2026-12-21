@@ -165,6 +165,7 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
 | HOME held + any key | tap tempo (from the second tap; a 2 s pause starts again) |
+| PRESETS | the line's instrument's sound: a kit steps through the kits, a synth through the synths' presets (and the user's). A new project starts on Classic, Fat Bass, E.Piano and Saw Lead |
 | SOUND, ENV, LFO, FX, EDIT, GLO, ARP | Fune's page for the line's instrument. HOME or SEQ comes back to Flow |
 | SAVE | Fune's SAVE screen: 6 song slots, each keeping the sounds and Flow's patterns. Closing it comes back to Flow |
 
