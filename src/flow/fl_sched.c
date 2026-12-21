@@ -94,6 +94,11 @@ static int query(FlSched *s, int64_t q0, int64_t q1)
                 const FlStep *st = tag_step(s, t, h->v.tag);   /* (the step's velocity and nudge, read as it is queried) */
                 if (st && st->ex) { e->vel = (uint8_t)fl_vel_value(fl_step_vel(st)); e->nud = (int8_t)fl_step_nudge(st); }
             }
+            if (s->proj && s->proj->line[t].level < 100) {   /* (its LEVEL: none at 0) */
+                const int v = e->vel * s->proj->line[t].level / 100;
+                if (v <= 0) { n--; continue; }
+                e->vel = (uint8_t)v;
+            }
         }
     }
     return n;

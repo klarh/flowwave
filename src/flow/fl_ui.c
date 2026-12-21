@@ -310,6 +310,10 @@ static void step_ex_turn(FlUi *u, FlStep *s, int k, int d)
     fl_ui_publish(u);
 }
 
+/* a beat's steps in a piece of len: a bar's quarter (16: 4, 12: 3, triplets; 8: 2); else 3 or 4 */
+static int beat_steps(int len) { return len % 4 == 0 ? len / 4 : len % 3 == 0 ? 3 : 4; }
+#define BEAT_OF(u, i) (i) / beat_steps(pc(u)->len) + 1, (i) % beat_steps(pc(u)->len) + 1
+
 static void cursor_move(FlUi *u, int d)
 {
     const int len = pc(u)->len;
@@ -454,7 +458,7 @@ static void step_tie(FlUi *u)
     P->step[j].len = (uint8_t)(u->cursor - j + 1);
     P->step[u->cursor].on = 0;
     fl_ui_publish(u);
-    say(u, "STEP %d.%d: TIED TO %d.%d", u->cursor / 4 + 1, u->cursor % 4 + 1, j / 4 + 1, j % 4 + 1);
+    say(u, "STEP %d.%d: TIED TO %d.%d", BEAT_OF(u, u->cursor), BEAT_OF(u, j));
     cursor_move(u, 1);
 }
 
@@ -532,7 +536,7 @@ static void key_step(FlUi *u, int id)
         return;
     }
     if (id < 16 && u->goto_held) {   /* GO TO held: the white keys are the steps */
-        if (id < P->len) { u->cursor = id; say(u, "STEP %d.%d", id / 4 + 1, id % 4 + 1); }
+        if (id < P->len) { u->cursor = id; say(u, "STEP %d.%d", BEAT_OF(u, id)); }
         return;
     }
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
@@ -556,7 +560,7 @@ static void key_step(FlUi *u, int id)
     case BK_T2B: u->auto_next ^= 1; say(u, u->auto_next ? "ADVANCE ON: NOTES MOVE ON" : "ADVANCE OFF"); break;
     case BK_P2A:   /* REST: the step empty, and on */
         P->step[u->cursor].on = 0; fl_ui_publish(u);
-        say(u, "STEP %d.%d: REST", u->cursor / 4 + 1, u->cursor % 4 + 1);
+        say(u, "STEP %d.%d: REST", BEAT_OF(u, u->cursor));
         cursor_move(u, 1);
         break;
     case BK_P2B: step_tie(u); break;
@@ -1013,7 +1017,12 @@ int fl_ui_action(FlUi *u, const KAction *e)
         return 0;
     case K_ACT_REC: view_set(u, u->view == FL_VIEW_KEYS ? FL_VIEW_STEP : FL_VIEW_KEYS); return 1;
     case K_ACT_OCTAVE_DELTA:
-        if (ln(u)->kind == FK_PAD) { fl_src_param_delta(ln(u), pc(u), 1, e->a); fl_ui_publish(u); }
+        if (ln(u)->kind == FK_PAD && e->a) {   /* the line's octave (shown in the grid's header) */
+            FlLine *l = ln(u);
+            l->oct = (int8_t)clampi(l->oct + (e->a > 0 ? 1 : -1), 0, 7);
+            fl_ui_publish(u);
+            say(u, "OCTAVE %d", l->oct);
+        }
         return 1;
     case K_ACT_HOME_DOWN: u->home_held = 1; u->home_ms = u->now_ms; u->help_off = 0; return 1;
     case K_ACT_HOME_UP: u->home_held = 0; return 1;
@@ -1334,7 +1343,7 @@ static void draw_grid(FlUi *u, double pos)
     const FlLine *l = ln(u);
     const FlPiece *P = pc(u);
     const int len = P->len, cw = 14, x0 = (W - 16 * cw) / 2, y = GRID_Y + 11, h = 24, beat = l->kind == FK_BEAT;
-    const int lane = u->lane[u->line];
+    const int lane = u->lane[u->line], bs = beat_steps(len);
     const uint32_t hue = track_hue(l->inst);
     int play = -1, i, held_to = -1, k = -1, step = -1;
     char b[48];
@@ -1344,7 +1353,7 @@ static void draw_grid(FlUi *u, double pos)
                   u->view == FL_VIEW_KEYS && u->keys_oct ? (u->keys_oct > 0 ? " UP" : " DOWN") : "");
     g_pix5(c, x0, GRID_Y, b, t->mid, 1);
     if (u->view == FL_VIEW_KEYS) g_pix5(c, W - x0 - g_pix5_w(u->rec ? "REC" : "PLAY", 1), GRID_Y, u->rec ? "REC" : "PLAY", u->rec ? t->rec : t->dim, 1);
-    else if (!beat) { snprintf(b, sizeof b, "STEP %d.%d", u->cursor / 4 + 1, u->cursor % 4 + 1); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
+    else if (!beat) { snprintf(b, sizeof b, "STEP %d.%d", BEAT_OF(u, u->cursor)); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
     for (i = 0; i < 16; i++) {
         const int x = x0 + i * cw, inside = i < len;
         const FlStep *s = &P->step[i];
@@ -1374,7 +1383,7 @@ static void draw_grid(FlUi *u, double pos)
         }
         if (inside && fl_step_tagged(s)) g_fill(c, x + cw - 6, y + h - 4, 3, 2, t->accent);   /* (locks) */
         if (i == u->cursor && (!beat || u->shift)) g_fill(c, x + 1, y + h + 2, cw - 2, 2, t->accent);
-        if (i % 4 == 0) g_fill(c, x + 1, y - 3, cw * 4 - 2, 1, t->line);   /* (the beats) */
+        if (i % bs == 0 && i < len) g_fill(c, x + 1, y - 3, cw * (i + bs <= len ? bs : len - i) - 2, 1, t->line);   /* (the beats: 3 steps each in a triplet piece) */
     }
 }
 

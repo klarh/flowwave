@@ -882,6 +882,7 @@ static void start_tone(KAudio *a, int t, int note, int velocity, int len12, int6
 }
 
 static void drum_on(KAudio *a, int t, int lane);
+static void drum_on_vel(KAudio *a, int t, int lane, int vel);
 int k_audio_arp_last(const KAudio *a, int t, uint32_t *count)
 {
     if (t < 0 || t >= K_TRACKS) return -1;
@@ -1573,6 +1574,22 @@ static void lock_apply(KAudio *a, int t, int at)
     }
 }
 /* a built-in drum's hit: the lane's locks over its values for the strike, its strength (0 weak, 1 normal, 2 strong) */
+/* a drum hit as strong as a velocity: 100 a normal hit (Q12 4096), 60 -4.4 dB, 127 +2.1 dB */
+static void drum_on_vel(KAudio *a, int t, int lane, int vel)
+{
+    d_gain_q12 = vel > 0 && vel != 100 ? bound(vel, 1, 127) * 4096 / 100 : 4096;
+    drum_on(a, t, lane);
+    d_gain_q12 = 4096;
+}
+
+void k_audio_flow_note(KAudio *a, int t, int note, int velocity, int on)
+{
+    if(t < 0 || t >= K_TRACKS || note < 0 || note > 127) return;
+    bind(a);
+    if(is_drum(a->sound[t])) { if(on && note < K_LANES) drum_on_vel(a, t, note, velocity); return; }
+    k_audio_note(a, t, note, velocity, on);
+}
+
 static void drum_hit(KAudio *a, int t, int lane, int strength)
 {
     const uint16_t m = a->ov_lmask[t][lane];

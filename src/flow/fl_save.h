@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include "fl_graph.h"
 
-#define FL_SAVE_VERSION 1
+#define FL_SAVE_VERSION 2   /* 2: each line's LEVEL */
 #define FL_SAVE_MAGIC "FLWV"
 /* the most fl_save writes: header 8, project 136, a line 55 + its pieces 229 each, the CRC 4 */
 #define FL_SAVE_MAX (8u + 136u + FL_LINES * (55u + FL_PIECES * 229u) + 4u)

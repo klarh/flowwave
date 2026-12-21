@@ -47,7 +47,8 @@ and K2 the NUDGE (a little early or late).
 ## 2. A bassline
 
 1. Turn **SELECT** until line `2 PAD` lights up. SELECT moves along a line's nodes and then on to the next line.
-2. The cards along the bottom show the line's STEPS, OCT, SCALE and KEY. Turn **K2** down to octave 2.
+2. The cards along the bottom show the line's STEPS, LEVEL, SCALE and KEY. Press **OCT-** once for octave 2 (the grid's
+   header says `MAJOR C2`).
 3. A Pad piece is 16 steps, and the white keys are notes (scale degrees 0–15), not steps. So first pick a step, then
    give it a note:
    - **Pair 1** moves the step left and right. The header reads `STEP 1.1` (beat 1, sixteenth 1).
@@ -85,7 +86,7 @@ Bass Line and Arp Run presets, and lock DUTY per step (hold a note key, add SHIF
 reaches the **Chip** kit: 8-bit drums whose hats are the old consoles' metallic noise.
 
 Lines share the 4 instruments, so line 5 also plays the drum kit and line 6 the same synth as line 2. Two lines on one
-synth also share its sound. To move a line to another instrument, put the focus on its source and turn **ALGORITHM**.
+synth also share its sound. Mix them with each line's **LEVEL** (K2 on its source): e.g. ghost hats on line 5 at 40 %. To move a line to another instrument, put the focus on its source and turn **ALGORITHM**.
 
 ## 4. Transforms
 
@@ -93,13 +94,16 @@ Turn **SELECT** past the source to the `+` after it, then turn **ALGORITHM** to 
 SWING, ARP, MOTION and more. K1–K4 set its values. The code view shows the Strudel code the line now plays.
 Turning ALGORITHM back to `-` removes the transform.
 
-Two transforms aren't about rearranging notes:
+Some transforms aren't about rearranging notes:
 
 - **ARP** plays a chord's notes one at a time.
 - **MOTION** slowly moves one of the instrument's knobs, e.g. a filter sweep over 4 bars. Turn its K1 (MOVES) all the
   way up to move the GATE instead.
 - **GATE** sets how long notes sound: low for short, plucked notes, 100 % and over for notes that run into each other.
   It's the line's notes all at once. For one long note, use the step's LENGTH.
+
+Triplets don't need a transform: a piece's steps always fill one bar, so **STEPS 12** (K1 on the source) makes 8th-note
+triplets, 6 quarter-note triplets, and 12 with FAST 2 16th-note triplets. The grid then marks the beats every 3 steps.
 
 ## 5. More pieces, and a chain
 

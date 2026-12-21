@@ -109,6 +109,7 @@ void fl_line_init(FlLine *l, int kind, int inst)
     l->kind = (uint8_t)kind;
     l->inst = (uint8_t)inst;
     l->oct = 3;
+    l->level = 100;
     for (i = 0; i < FL_PIECES; i++) fl_piece_init(&l->piece[i]);
     l->nchain = 1;
 }
@@ -263,20 +264,19 @@ void fl_xf_param_delta(FlXf *x, int i, int d)
     }
 }
 
-int fl_src_param_count(const FlLine *l) { return l->kind == FK_BEAT ? 1 : 4; }
+int fl_src_param_count(const FlLine *l) { return l->kind == FK_BEAT ? 2 : 4; }
 
 const char *fl_src_param_name(const FlLine *l, int i)
 {
-    static const char *const pad[4] = {"STEPS", "OCT", "SCALE", "KEY"};
-    if (l->kind == FK_BEAT) return i == 0 ? "STEPS" : "";
-    return i >= 0 && i < 4 ? pad[i] : "";
+    static const char *const pad[4] = {"STEPS", "LEVEL", "SCALE", "KEY"};
+    return i >= 0 && i < fl_src_param_count(l) ? pad[i] : "";
 }
 
 int fl_src_param_text(const FlLine *l, const FlPiece *pc, int i, char *b, int len)
 {
     switch (i) {
     case 0: return snprintf(b, (size_t)len, "%d", pc->len);
-    case 1: return snprintf(b, (size_t)len, "%d", l->oct);
+    case 1: return snprintf(b, (size_t)len, "%d%%", l->level);
     case 2: return snprintf(b, (size_t)len, "%s", fl_scale_name(l->scale));
     case 3: return snprintf(b, (size_t)len, "%s", KEYS[clampi(l->key, 0, 11)]);
     default: return snprintf(b, (size_t)len, "%s", "");
@@ -288,7 +288,7 @@ void fl_src_param_delta(FlLine *l, FlPiece *pc, int i, int d)
     if (i >= fl_src_param_count(l)) return;
     switch (i) {
     case 0: pc->len = (uint8_t)clampi(pc->len + d, 1, FL_STEPS); break;
-    case 1: l->oct = (int8_t)clampi(l->oct + d, 0, 7); break;
+    case 1: l->level = (uint8_t)clampi(l->level + 5 * d, 0, 100); break;
     case 2: l->scale = (int8_t)clampi(l->scale + d, 0, NSCALES - 1); break;
     case 3: l->key = (int8_t)clampi(l->key + d, 0, 11); break;
     default: break;
@@ -548,6 +548,7 @@ static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned
         snprintf(sc, sizeof sc, ".scale(\"%s%d:%s\")", KEYS[clampi(l->key, 0, 11)], l->oct, SCALES[clampi(l->scale, 0, NSCALES - 1)].code);
         put(&o, sc);
     }
+    if (!test && l->level != 100) putf(&o, ".gain(%d.%02d)", l->level / 100, l->level % 100);   /* (its LEVEL) */
     for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i], drum, test);
     for (i = 0; i < FL_PERF_N; i++) if (perf >> i & 1u) perf_code(&o, every, i, drum, test);
     return o.n;

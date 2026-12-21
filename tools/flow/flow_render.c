@@ -34,7 +34,7 @@ static int32_t stopped_peak;
 static void note(void *ctx, int t, int n, int vel, int on)
 {
     (void)ctx;
-    k_audio_note(&audio, t, n, vel, on);
+    k_audio_flow_note(&audio, t, n, vel, on);
     if (on) {
         if (held[t][n].n == 0) held[t][n].on_frame = sched.firing;
         if (last_on[t][n] && sched.firing - last_on[t][n] < RATE / 50u) {   /* the same note again inside 20 ms */

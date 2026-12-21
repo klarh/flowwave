@@ -327,11 +327,12 @@ static void test_song(void)
 /* GATE: how long each note sounds; MOTION on the gate; LENGTH past 4 steps */
 static uint64_t g_on[16], g_off[16];
 static int g_non, g_noff;
+static int g_vel[16];
 static void gate_note(void *ctx, int t, int note, int vel, int on)
 {
-    (void)ctx; (void)note; (void)vel;
+    (void)ctx; (void)note;
     if (t != 1) return;
-    if (on) { if (g_non < 16) g_on[g_non] = sch.firing; g_non++; }
+    if (on) { if (g_non < 16) { g_on[g_non] = sch.firing; g_vel[g_non] = vel; } g_non++; }
     else { if (g_noff < 16) g_off[g_noff] = sch.firing; g_noff++; }
 }
 static void gate_run(void) { g_non = g_noff = 0; fl_sched_init(&sch, 48000, gate_note, NULL); fl_sched_publish(&sch, &proj, NULL); sch.playing = 1; run(&sch, 96000 - 500); }
@@ -390,6 +391,36 @@ static void test_gate(void)
     CHECK(g_non == 1 && g_off[0] - g_on[0] >= 64800 - 32 && g_off[0] - g_on[0] <= 64800 + 32, "length 12: %llu frames", (unsigned long long)(g_off[0] - g_on[0]));
 }
 
+/* LEVEL: a line's notes' velocity scaled; 0: none; .gain in the code, not in the tests' */
+static void test_level(void)
+{
+    char b[512];
+    FlLine *l;
+    fl_project_demo(&proj);
+    proj.line[0].mute = 1;
+    l = &proj.line[1];
+    CHECK(l->level == 100, "LEVEL starts at 100");
+    gate_run();
+    CHECK(g_non == 4 && g_vel[0] == 100, "100%%: velocity %d", g_vel[0]);
+    fl_src_param_delta(l, &l->piece[0], 1, -10);   /* 50 % */
+    CHECK(l->level == 50, "LEVEL in 5s: %d", l->level);
+    fl_src_param_text(l, &l->piece[0], 1, b, 16); CHECK(!strcmp(b, "50%"), "LEVEL text %s", b);
+    gate_run();
+    CHECK(g_non == 4 && g_vel[0] == 50, "50%%: velocity %d", g_vel[0]);
+    l->piece[0].step[0].ex = FL_VEL_ACCENT;   /* an accent at half: 127 * 0.5 */
+    gate_run();
+    CHECK(g_vel[0] == 63 && g_vel[1] == 50, "50%% of an accent: %d", g_vel[0]);
+    fl_line_code(l, b, sizeof b, FL_CODE_STRUDEL); CHECK(strstr(b, ".gain(0.50)") != NULL, "level code: %s", b);
+    fl_line_code(l, b, sizeof b, FL_CODE_TEST); CHECK(strstr(b, "gain") == NULL, "the tests' code: no gain (%s)", b);
+    fl_src_param_delta(l, &l->piece[0], 1, -30);
+    CHECK(l->level == 0, "LEVEL bottoms at 0");
+    gate_run();
+    CHECK(g_non == 0, "0%%: no notes (%d)", g_non);
+    fl_src_param_delta(l, &l->piece[0], 1, 40); CHECK(l->level == 100, "LEVEL tops at 100");
+    fl_line_code(l, b, sizeof b, FL_CODE_STRUDEL); CHECK(strstr(b, "gain") == NULL, "100%%: no gain (%s)", b);
+    CHECK(fl_src_param_count(&proj.line[0]) == 2 && !strcmp(fl_src_param_name(&proj.line[0], 1), "LEVEL"), "a Beat has LEVEL on K2");
+}
+
 /* ---- saving ---- */
 
 static uint32_t srng = 7;
@@ -425,7 +456,7 @@ static void random_project(FlProject *p, int full)
     for (i = 0; i < FL_LINES; i++) {
         FlLine *l = &p->line[i];
         fl_line_init(l, srnd(2) ? FK_PAD : FK_BEAT, srnd(FL_INSTR));
-        l->oct = (int8_t)srnd(8); l->scale = (int8_t)srnd(fl_scale_count()); l->key = (int8_t)srnd(12); l->mute = (uint8_t)srnd(2);
+        l->oct = (int8_t)srnd(8); l->scale = (int8_t)srnd(fl_scale_count()); l->key = (int8_t)srnd(12); l->mute = (uint8_t)srnd(2); l->level = (uint8_t)(srnd(2) ? 100 : 5 * srnd(21));
         l->nchain = (uint8_t)(full ? FL_CHAIN : 1 + srnd(FL_CHAIN));
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)srnd(FL_PIECES);
         l->nxf = (uint8_t)(full ? FL_XF : srnd(FL_XF + 1));
@@ -498,6 +529,7 @@ int main(void)
     test_sched_more();
     test_extras();
     test_gate();
+    test_level();
     test_song();
     test_save();
     test_short_text();

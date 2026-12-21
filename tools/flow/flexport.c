@@ -215,6 +215,7 @@ static void random_project(FlProject *p)
     for (i = 0; i < FL_LINES; i++) {
         FlLine *l = &p->line[i];
         l->mute = (uint8_t)(rnd(6) == 0);
+        if (!rnd(3)) l->level = (uint8_t)(5 * (4 + rnd(16)));   /* (a LEVEL: .gain) */
         l->nchain = (uint8_t)(1 + rnd(4));
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)rnd(3);
         if (rnd(3) == 0) { l->nxf = 1; fl_xf_init(&l->xf[0], rnd(2) ? FK_FAST : FK_PLY); }

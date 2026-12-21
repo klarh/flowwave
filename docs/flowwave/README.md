@@ -158,10 +158,10 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | --- | --- |
 | SELECT encoder | the focus along the line: its source, its transforms, "+". Then on to the next line |
 | ALGORITHM encoder | on the source: the instrument the line plays. On "+": adds a transform. On a transform: its kind ("-" removes it) |
-| K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, OCT, SCALE, KEY) |
+| K1..K4 | the focused node's values (the source's: STEPS of the piece in hand, LEVEL, SCALE, KEY; a BEAT's: STEPS, LEVEL). LEVEL is the line's volume, 0–100 %, so lines sharing an instrument can be mixed (`.gain` in the code). STEPS 12 makes triplets: the steps always fill the bar |
 | SEQ | STEP, ARRANGE, SONG in turn. SHIFT + SEQ: PERFORM. From PERFORM or KEYS: back to STEP |
 | REC | KEYS (again: back to STEP) |
-| OCT- / OCT+ | a PAD's octave |
+| OCT- / OCT+ | a PAD's octave (shown in the grid's header, e.g. `MAJOR C3`) |
 | PLAY | start / stop |
 | HOME held + K1 | tempo |
 | HOME held + any key | tap tempo (from the second tap; a 2 s pause starts again) |

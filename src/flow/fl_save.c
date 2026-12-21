@@ -108,7 +108,7 @@ uint32_t fl_save(const FlProject *p, FlSink *s)
     for (i = 0; i < FL_LINES; i++) {
         const FlLine *l = &p->line[i];
         int pieces = 0;
-        w8(s, l->kind); w8(s, l->inst); w8(s, l->oct); w8(s, l->scale); w8(s, l->key); w8(s, l->mute);
+        w8(s, l->kind); w8(s, l->inst); w8(s, l->oct); w8(s, l->scale); w8(s, l->key); w8(s, l->mute); w8(s, l->level);
         w8(s, l->nchain);
         for (k = 0; k < l->nchain && k < FL_CHAIN; k++) w8(s, l->chain[k]);
         w8(s, l->nxf);
@@ -223,7 +223,9 @@ int fl_load(FlProject *p, const FlSource *src)
 {
     Rd r;
     int i, k, rc, used;
+    uint8_t ver = 1;
     if ((rc = fl_check(src)) != FL_LOAD_OK) return rc;
+    if (src->get(src->ctx, 4, &ver, 1)) return FL_LOAD_ERR_READ;
     memset(&r, 0, sizeof r);
     r.src = src; r.at = 8; r.end = src->len - 4;
     fl_project_init(p);
@@ -252,6 +254,7 @@ int fl_load(FlProject *p, const FlSource *src)
         l->scale = (int8_t)clampi(rs8(&r), 0, fl_scale_count() - 1);
         l->key = (int8_t)clampi(rs8(&r), 0, 11);
         l->mute = (uint8_t)(r8(&r) ? 1 : 0);
+        if (ver >= 2) l->level = (uint8_t)clampi(r8(&r), 0, 100);
         l->nchain = (uint8_t)clampi(r8(&r), 1, FL_CHAIN);
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)clampi(r8(&r), 0, FL_PIECES - 1);
         l->nxf = (uint8_t)clampi(r8(&r), 0, FL_XF);

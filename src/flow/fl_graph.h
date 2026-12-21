@@ -81,6 +81,7 @@ typedef struct {
     uint8_t inst;           /* the instrument it plays */
     int8_t oct, scale, key; /* a Pad's */
     uint8_t mute;
+    uint8_t level;          /* 0..100 %: its notes' velocity scaled (a mix of the lines on one instrument) */
     FlPiece piece[FL_PIECES];
     uint8_t chain[FL_CHAIN], nchain;   /* piece indices; nchain >= 1 */
     FlXf xf[FL_XF];
@@ -147,7 +148,7 @@ int fl_xf_param_count(const FlXf *x);
 const char *fl_xf_param_name(const FlXf *x, int i);
 int fl_xf_param_text(const FlXf *x, int i, char *buf, int len);
 void fl_xf_param_delta(FlXf *x, int i, int d);
-/* the source's values: a Pad's STEPS OCT SCALE KEY, a Beat's STEPS (the piece's length is STEPS) */
+/* the source's values: a Pad's STEPS LEVEL SCALE KEY, a Beat's STEPS LEVEL (the piece's length is STEPS; the octave: OCT-/+) */
 int fl_src_param_count(const FlLine *l);
 const char *fl_src_param_name(const FlLine *l, int i);
 int fl_src_param_text(const FlLine *l, const FlPiece *pc, int i, char *buf, int len);

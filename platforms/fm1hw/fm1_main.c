@@ -400,7 +400,7 @@ static KAudio audio;
 static FlSched fl_sched;
 static FlUi fl_ui;
 static uint8_t fl_on;
-static void fl_note(void *ctx, int t, int n, int vel, int on) { (void)ctx; k_audio_note(&audio, t, n, vel, on); }
+static void fl_note(void *ctx, int t, int n, int vel, int on) { (void)ctx; k_audio_flow_note(&audio, t, n, vel, on); }
 static void fl_locks(void *ctx, int t, int n, int drum, const uint8_t *lk, const int8_t *mod) { (void)ctx; (void)drum; k_audio_flow_locks(&audio, t, n, lk, mod); }
 static void fl_render(void *ctx, uint32_t off, uint32_t n) { k_audio_render_s32(&audio, (int32_t *)ctx + 2u * off, n); }
 static void fl_lock(int l) { if (l) fm1_irq_mask(FM1_IRQ_ALNK0); else fm1_irq_unmask(FM1_IRQ_ALNK0); }
