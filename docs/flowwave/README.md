@@ -107,7 +107,8 @@ fewer overlapping notes.
   moves their noise's clock or how far the pitch falls. The kit preset **Chip** puts them on all eight lanes.
 - **Pieces:** each line has 8 pieces, A–H. A piece is up to 16 steps squeezed into one cycle.
 - **Steps (PAD):** a scale degree plus up to two more (a chord), ratchet, length (held over 1–16 steps), chance, a condition, four locks, a
-  velocity (NORM, ACC 127, SOFT 60) and a nudge (±3/6 of a 16th). BEAT steps have the locks, velocity and nudge.
+  velocity (NORM, ACC 127, SOFT 60), a nudge (±3/6 of a 16th) and an arp (OFF UP DOWN UP-DOWN: a chord's notes one after
+  another inside the step, Strudel Flow's `[0 2 4]` instead of `[0,2,4]`; the grid's dots then climb or fall). BEAT steps have the locks, velocity and nudge.
 - **Chain:** each line has a chain of up to 16 entries, the order its pieces play in, one per cycle. A line can instead
   hold one piece, looping it.
 - **Transforms:** up to 6 per line, applied to the whole chain: FAST SLOW REV PALIN PLY DEGRADE EUCLID LATE EVERY SWING
@@ -181,7 +182,7 @@ The black keys are grouped 3-2-3-2-1 from the left: trio 1 (F# G# A#), pair 1 (C
 | pair 2 | REST: the step empty, and on to the next. TIE: the note before held on over this step, and on | (first key) a made-up piece |
 | white | the step's note, as scale degrees 0–15 (lit). Its own note tapped makes a rest (not with ADVANCE on); held, it edits the step. ADVANCE on: when let go, the cursor moves past the note (by its LENGTH) | a chord note in or out (lit at half) |
 | K1..K4, a key held | COND, RATCHET, LENGTH, CHANCE of the selected step (hold its own note's key: nothing else changes) | (SHIFT held) the step's four locks |
-| SELECT, a key held | the step's other page: VELOCITY, NUDGE on K1, K2 (again: back) | |
+| SELECT, a key held | the step's other page: VELOCITY, NUDGE, ARP on K1, K2, K3 (again: back) | |
 | SHIFT + pair 2's first | | a piece made up: each press another variation (the steps' locks stay) |
 
 **STEP, on a CHORD line:** the black keys work as on a PAD (SHIFT + pair 1 moves the roots by a degree). White 1–7: the

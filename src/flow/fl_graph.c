@@ -55,6 +55,9 @@ static const struct { uint8_t n, d; } MO_PERIOD[] = {{1, 4}, {1, 2}, {1, 1}, {2,
 #define NMO_PERIOD ((int)(sizeof MO_PERIOD / sizeof *MO_PERIOD))
 
 int fl_step_vel(const FlStep *s) { return s->ex & 3; }
+int fl_step_arp(const FlStep *s) { return s->ex >> 5 & 3; }
+void fl_step_set_arp(FlStep *s, int a) { s->ex = (uint8_t)((s->ex & ~0x60u) | ((unsigned)(a < 0 ? 0 : a >= FL_ARPS ? FL_ARPS - 1 : a) << 5)); }
+const char *fl_arp_name(int a) { static const char *const N[FL_ARPS] = {"OFF", "UP", "DOWN", "UP-DOWN"}; return N[a & 3]; }
 int fl_step_nudge(const FlStep *s) { return (int8_t)(uint8_t)(s->ex << 3) >> 5; }
 void fl_step_set_vel(FlStep *s, int v) { s->ex = (uint8_t)((s->ex & ~3u) | ((unsigned)(v < 0 ? 0 : v >= FL_VELS ? FL_VELS - 1 : v))); }
 void fl_step_set_nudge(FlStep *s, int n)
@@ -436,7 +439,15 @@ static int piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, in
                 if (l->kind == FK_CHORD) fl_chord_text(fl_step_chord(l, s), core, TOK);   /* "Am7" */
                 else for (k = 0; k < FL_CHORD; k++) notes += s->chord[k] != FL_NO_NOTE;
                 if (l->kind == FK_CHORD) c.n = (int)strlen(core);
-                else if (notes > 1) {   /* a chord: "[d,c,e]" */
+                else if (notes > 1 && fl_step_arp(s)) {   /* an arp: "[c d e]", low to high (DOWN: high to low; UP-DOWN: and back) */
+                    int v[FL_CHORD + 1], m = 0, j, a = fl_step_arp(s);
+                    v[m++] = s->deg;
+                    for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) v[m++] = s->chord[k];
+                    for (k = 1; k < m; k++) for (j = k; j > 0 && (a == FL_ARP_DOWN ? v[j] > v[j - 1] : v[j] < v[j - 1]); j--) { const int x = v[j]; v[j] = v[j - 1]; v[j - 1] = x; }
+                    for (k = 0; k < m; k++) putf(&c, k ? " %d" : "[%d", v[k], 0);
+                    if (a == FL_ARP_UPDOWN) for (k = m - 2; k > 0; k--) { putf(&c, " %d", v[k], 0); notes++; }
+                    put(&c, "]");
+                } else if (notes > 1) {   /* a chord: "[d,c,e]" */
                     putf(&c, "[%d", s->deg, 0);
                     for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) putf(&c, ",%d", s->chord[k], 0);
                     put(&c, "]");

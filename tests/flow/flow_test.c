@@ -478,6 +478,35 @@ static void test_chords(void)
     }
 }
 
+/* a Pad chord's in-step arp: "[0 2 4]" (UP sorted, DOWN, UP-DOWN and back), the step's span shared out, locks still lined up */
+static void test_arp(void)
+{
+    char b[256];
+    FlLine *l;
+    FlStep *s;
+    int i, flags;
+    fl_project_demo(&proj);
+    for (i = 0; i < FL_LINES; i++) proj.line[i].mute = 1;
+    l = &proj.line[1]; l->mute = 0;
+    for (i = 0; i < FL_STEPS; i++) l->piece[0].step[i].on = 0;
+    l->piece[0].len = 4;
+    s = &l->piece[0].step[0]; s->on = 1; s->deg = 4; s->chord[0] = 0; s->chord[1] = 2; s->len = 1; s->ratchet = 1;
+    fl_step_set_arp(s, FL_ARP_UP);
+    fl_piece_mini(l, &l->piece[0], b, sizeof b, &flags);
+    CHECK(!strcmp(b, "[0 2 4] ~@3"), "arp up: %s", b);
+    fl_step_set_arp(s, FL_ARP_DOWN); fl_piece_mini(l, &l->piece[0], b, sizeof b, &flags);
+    CHECK(!strcmp(b, "[4 2 0] ~@3"), "arp down: %s", b);
+    fl_step_set_arp(s, FL_ARP_UPDOWN); fl_piece_mini(l, &l->piece[0], b, sizeof b, &flags);
+    CHECK(!strcmp(b, "[0 2 4 2] ~@3"), "arp up-down: %s", b);
+    CHECK(fl_step_vel(s) == FL_VEL_NORMAL && fl_step_nudge(s) == 0, "arp bits apart from velocity, nudge");
+    fl_step_set_arp(s, FL_ARP_UP);
+    gate_run();   /* three notes in the step's quarter: a twelfth of the cycle apart */
+    CHECK(g_non == 3 && g_on[1] - g_on[0] == g_on[2] - g_on[1] && g_on[1] > g_on[0], "arp plays: %d notes", g_non);
+    s->lk[0] = 50;   /* a locked step: each arp note an atom of it */
+    fl_piece_mini(l, &l->piece[0], b, sizeof b, &flags);
+    CHECK(strstr(b, "[0 2 4]") != NULL, "locked arp: %s", b);
+}
+
 /* ---- saving ---- */
 
 static uint32_t srng = 7;
@@ -588,6 +617,7 @@ int main(void)
     test_gate();
     test_level();
     test_chords();
+    test_arp();
     test_song();
     test_save();
     test_short_text();

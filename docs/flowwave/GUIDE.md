@@ -99,6 +99,10 @@ Turning ALGORITHM back to `-` removes the transform.
 Some transforms aren't about rearranging notes:
 
 - **ARP** plays a chord's notes one at a time.
+- To arpeggiate a single chord inside its own step, hold the step's key, turn **SELECT** to the step's second page and
+  turn **K3 (ARP)**: UP, DOWN or UP-DOWN. The chord `[0,2,4]` becomes `[0 2 4]`, its notes splitting the step between
+  them. The step's dots in the grid then climb (UP) or fall (DOWN) instead of sitting side by side. Give the step more
+  LENGTH for a slower arp, or RATCHET to play it twice.
 - **MOTION** slowly moves one of the instrument's knobs, e.g. a filter sweep over 4 bars. Turn its K1 (MOVES) all the
   way up to move the GATE instead.
 - **GATE** sets how long notes sound: low for short, plucked notes, 100 % and over for notes that run into each other.

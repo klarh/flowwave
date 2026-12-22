@@ -36,6 +36,7 @@ static void random_line(FlLine *l, int kind)
             if (!rnd(10)) s->lk[rnd(FL_LOCKS)] = (uint8_t)rnd(201);   /* (a locked piece: written out step by step) */
             s->chance = (uint8_t)(rnd(6) ? 0 : 1 + rnd(3));
             if (!rnd(8)) s->ex = (uint8_t)rnd(32);   /* (a velocity, a nudge: written out step by step too) */
+            if (!rnd(4)) fl_step_set_arp(s, rnd(FL_ARPS));   /* (a chord arpeggiated in its step) */
             if (l->kind == FK_CHORD) {   /* a root, the scale's chord or one of Strudel's, sometimes a semitone off */
                 s->deg = (int8_t)rnd(10);
                 s->chord[0] = (int8_t)(rnd(3) ? rnd(FL_CQ_FIRST + fl_chord_count()) : FL_NO_NOTE);

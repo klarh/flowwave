@@ -346,6 +346,7 @@ static void step_ex_turn(FlUi *u, FlStep *s, int k, int d)
         static const int dial[FL_VELS] = {0, 1, -1}, back[3] = {FL_VEL_SOFT, FL_VEL_NORMAL, FL_VEL_ACCENT};
         fl_step_set_vel(s, back[clampi(dial[fl_step_vel(s)] + (d > 0 ? 1 : -1), -1, 1) + 1]);
     } else if (k == 1) fl_step_set_nudge(s, fl_step_nudge(s) + (d > 0 ? 1 : -1));
+    else if (k == 2 && ln(u)->kind == FK_PAD) fl_step_set_arp(s, fl_step_arp(s) + (d > 0 ? 1 : -1));   /* (a Pad's chord) */
     else return;
     fl_ui_publish(u);
 }
@@ -1224,7 +1225,7 @@ typedef struct { const char *k[10], *s[10], *foot[4]; } Help;   /* the black key
 static const Help HELP_PAD = {
     {"PIECE <", "PIECE >", "COPY>NEXT", "STEP <", "STEP >", "GO TO", "ADVANCE", "RESET", "REST", "TIE"},
     {"COPY", "PASTE", "CLEAR", "TRANSP -", "TRANSP +", "ROTATE <", "ROTATE >", "UNLOCK", "MAKE UP", ""},
-    {"WHITE: THE STEP'S NOTE. SHIFT: CHORD", "HOLD GO TO + WHITE: JUMP TO THAT STEP", "HOLD A KEY: KNOBS EDIT IT", "HOLD A KEY + SELECT: VELOCITY/NUDGE"}};
+    {"WHITE: THE STEP'S NOTE. SHIFT: CHORD", "HOLD GO TO + WHITE: JUMP TO THAT STEP", "HOLD A KEY: KNOBS EDIT IT", "HOLD KEY+SELECT: VELOCITY NUDGE ARP"}};
 static const Help HELP_CHORD = {
     {"PIECE <", "PIECE >", "COPY>NEXT", "STEP <", "STEP >", "GO TO", "ADVANCE", "RESET", "REST", "TIE"},
     {"COPY", "PASTE", "CLEAR", "ROOT -", "ROOT +", "ROTATE <", "ROTATE >", "UNLOCK", "MAKE UP", ""},
@@ -1567,7 +1568,8 @@ static void draw_grid(FlUi *u, double pos)
             snprintf(b, sizeof b, "%d", s->deg);
             g_pix5(c, x + (cw - g_pix5_w(b, 1)) / 2, y + 4, b, t->ink, 1);
             for (r = 0; r < FL_CHORD; r++) if (s->chord[r] != FL_NO_NOTE) notes++;
-            for (r = 0; r < notes; r++) g_fill(c, x + 3 + r * 3, y + 12, 2, 2, t->ink);   /* (a chord: a dot a note more) */
+            for (r = 0; r < notes; r++)   /* (a chord: a dot a note more, side by side; arpeggiated: a staircase, as it plays) */
+                g_fill(c, x + 3 + r * 3, y + 12 + (fl_step_arp(s) == FL_ARP_DOWN ? r * 2 : fl_step_arp(s) ? (notes - 1 - r) * 2 : 0), 2, 2, t->ink);
             if (s->ratchet > 1) for (r = 0; r < s->ratchet; r++) g_fill(c, x + 3 + r * 2, y + h - 6, 1, 3, t->ink);
             if (s->cond) g_fill(c, x + cw - 5, y + 2, 2, 2, t->ink);                     /* (a condition: a dot top right) */
             if (s->len > 1) held_to = i + s->len - 1;
@@ -1756,7 +1758,8 @@ static void draw_cards(FlUi *u)
             const FlStep *s = &pc(u)->step[held_beat >= 0 ? held_beat : u->cursor];
             if (k == 0) { snprintf(name, sizeof name, "VELOCITY"); snprintf(val, sizeof val, "%s", VEL_NAME[fl_step_vel(s)]); }
             else if (k == 1) { snprintf(name, sizeof name, "NUDGE"); if (fl_step_nudge(s)) snprintf(val, sizeof val, "%+d/6", fl_step_nudge(s)); else snprintf(val, sizeof val, "0"); }
-            if (k < 2 && s->ex) face = k_mix(t->surf, t->accent, 30);
+            else if (k == 2 && l->kind == FK_PAD) { snprintf(name, sizeof name, "ARP"); snprintf(val, sizeof val, "%s", fl_arp_name(fl_step_arp(s))); }
+            if (k < 3 && (k == 0 ? fl_step_vel(s) : k == 1 ? fl_step_nudge(s) : fl_step_arp(s))) face = k_mix(t->surf, t->accent, 30);
         } else if (u->view == FL_VIEW_STEP && (u->shift || held_beat >= 0)) {   /* a step's locks */
             const FlStep *s = &pc(u)->step[held_beat >= 0 ? held_beat : u->cursor];
             snprintf(name, sizeof name, "%s", lock_name(u, k));

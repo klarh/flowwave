@@ -65,13 +65,18 @@ typedef struct {
     uint8_t cond;           /* 0..FL_CONDS-1 */
     int8_t chord[FL_CHORD]; /* more degrees sounding with it ("[d,c,e]"), FL_NO_NOTE none */
     uint8_t lk[FL_LOCKS];   /* locked values, 0..200 across the parameter's range; FL_LOCK_NONE: the instrument's own */
-    uint8_t ex;             /* bits 0-1 the velocity (FL_VEL_*), bits 2-4 the nudge (signed, -3..3: 1/96 of a cycle each) */
+    uint8_t ex;             /* bits 0-1 the velocity (FL_VEL_*), bits 2-4 the nudge (signed, -3..3: 1/96 of a cycle each),
+                             * bits 5-6 a Pad chord's arp (FL_ARP_*: its notes one after another inside the step, "[0 2 4]") */
 } FlStep;
 enum { FL_VEL_NORMAL, FL_VEL_ACCENT, FL_VEL_SOFT, FL_VELS };
 int fl_step_vel(const FlStep *s);          /* FL_VEL_* */
 int fl_step_nudge(const FlStep *s);        /* -3..3 */
 void fl_step_set_vel(FlStep *s, int v);
 void fl_step_set_nudge(FlStep *s, int n);
+enum { FL_ARP_OFF, FL_ARP_UP, FL_ARP_DOWN, FL_ARP_UPDOWN, FL_ARPS };
+int fl_step_arp(const FlStep *s);
+void fl_step_set_arp(FlStep *s, int a);
+const char *fl_arp_name(int a);
 int fl_vel_value(int v);                   /* the MIDI velocity of FL_VEL_* */
 #define FL_NUDGE_DIV 96     /* a nudge unit: this many to the cycle (a 16th is 6) */
 
