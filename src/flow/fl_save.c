@@ -249,7 +249,7 @@ int fl_load(FlProject *p, const FlSource *src)
     for (i = 0; i < FL_LINES && !r.err; i++) {
         FlLine *l = &p->line[i];
         int kind = r8(&r), pieces;
-        fl_line_init(l, kind == FK_BEAT ? FK_BEAT : FK_PAD, clampi(r8(&r), 0, FL_INSTR - 1));
+        fl_line_init(l, kind == FK_BEAT || kind == FK_CHORD ? kind : FK_PAD, clampi(r8(&r), 0, FL_INSTR - 1));
         l->oct = (int8_t)clampi(rs8(&r), 0, 7);
         l->scale = (int8_t)clampi(rs8(&r), 0, fl_scale_count() - 1);
         l->key = (int8_t)clampi(rs8(&r), 0, 11);

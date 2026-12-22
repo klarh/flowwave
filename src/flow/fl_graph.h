@@ -35,10 +35,13 @@ typedef enum {
     FK_ARP,                 /* .arp("{0 1 2}%16"): a chord's notes one at a time */
     FK_MOTION,              /* not a transform of the notes: a slow movement of one of the instrument's four macros (or the gate) */
     FK_GATE,                /* .clip(x): how long each note sounds, of its whole (5..200 %; none: FL_GATE_DEFAULT) */
+    FK_VOICE,               /* not a transform either: how chords are voiced (.anchor .mode), and a Pad following a Chord line's
+                             * chords (n(..).set(chord(..)).voicing()): MODE, ANCHOR, FOLLOW */
+    FK_CHORD,               /* a line's kind: a chord a step (chord("<C Am F G>").voicing()) */
     FK_COUNT
 } FlKind;
 #define FK_FIRST_XF FK_FAST
-#define FK_LAST_XF FK_GATE
+#define FK_LAST_XF FK_VOICE
 #define FL_GATE_DEFAULT 90  /* % of its whole a note sounds when its line has no GATE */
 #define FL_MOVE_GATE FL_LOCKS   /* MOTION's MOVES past the four macros: the gate */
 
@@ -46,6 +49,10 @@ typedef enum {
 #define FL_CONDS 17
 const char *fl_cond_name(int c);
 int fl_cond_period(int c);   /* the rounds a condition counts over (1:4: 4); 0 none */
+
+/* a Chord line's step: deg its root as a degree of the line's scale, chord[0] its quality (FL_CQ_*; FL_CQ_FIRST + q: Strudel's
+ * symbol q, fl_chord_sym), chord[1] the root a semitone down (-1) or up (1) */
+enum { FL_CQ_AUTO, FL_CQ_AUTO7, FL_CQ_FIRST };   /* the scale's own triad, seventh (AUTO: also FL_NO_NOTE) */
 
 /* a Pad step: on, its scale degree (and up to two more: a chord), and the per-step modifiers (mini-notation's *, @, ?, < >).
  * A Beat's steps are its lanes' bits; their locks are kept here too. */
@@ -87,6 +94,11 @@ typedef struct {
     FlXf xf[FL_XF];
     uint8_t nxf;
 } FlLine;
+
+int fl_step_chord(const FlLine *l, const FlStep *s);   /* a Chord line's step: FV_CHORD's n (root * 32 + Strudel's quality) */
+int fl_chord_text(int chord, char *buf, int len);      /* "Am7" */
+/* a line's VOICE: its mode, anchor and the line it follows (-1 none); a Chord line's or a following Pad's (else defaults) */
+void fl_line_voice(const FlLine *l, int *mode, int *anchor, int *follow);
 
 /* a scene: which lines are muted and which hold one piece (FL_HOLD_NONE: they play their chain) */
 typedef struct { uint8_t used, mute; uint8_t hold[FL_LINES]; } FlScene;

@@ -78,6 +78,7 @@ int fl_first_of(FPool *p, int n, int transformed, int plain) { return of(p, n, 0
 int fl_last_of(FPool *p, int n, int transformed, int plain) { return of(p, n, n - 1, transformed, plain); }
 int fl_palindrome(FPool *p, int kid) { return fl_last_of(p, 2, fl_rev(p, kid), kid); }
 int fl_add(FPool *p, int kid, int n) { return fl_unary(p, FP_ADD, kid, fr_int(1), n, 0, 0); }
+int fl_transpose(FPool *p, int kid, int n) { return fl_unary(p, FP_ADD, kid, fr_int(1), n, 1, 0); }
 int fl_swing(FPool *p, int kid, FRat swing, int n) { return n < 1 ? -1 : fl_unary(p, FP_SWING, kid, swing, n, 0, 0); }
 int fl_undegrade(FPool *p, int kid, FRat amount) { return fl_unary(p, FP_DEGRADE, kid, amount, 0, 1, 0); }
 int fl_arp(FPool *p, int kid, int indices)
@@ -87,6 +88,60 @@ int fl_arp(FPool *p, int kid, int indices)
     k[0] = kid; k[1] = indices;
     return fl_list(p, FP_ARP, k, NULL, 2);
 }
+int fl_voice(FPool *p, int kid, int anchor, int mode)
+{
+    return fl_unary(p, FP_VOICE, kid, fr_int(1), anchor, mode, 0);
+}
+int fl_follow(FPool *p, int degrees, int chords, int anchor, int mode)
+{
+    int k[2], i;
+    if (degrees < 0 || chords < 0) return -1;
+    k[0] = degrees; k[1] = chords;
+    i = fl_list(p, FP_FOLLOW, k, NULL, 2);
+    if (i >= 0) { p->node[i].i0 = (int16_t)anchor; p->node[i].i1 = (int16_t)mode; }
+    return i;
+}
+
+/* ---- chords ---- */
+
+#include "fl_voicings.h"
+#define NQUAL ((int)(sizeof QUAL / sizeof *QUAL))
+int fl_chord_count(void) { return NQUAL; }
+const char *fl_chord_sym(int q) { return q >= 0 && q < NQUAL ? QUAL[q].sym : "?"; }
+int fl_chord_find(const char *s, int len)
+{
+    int q;
+    for (q = 0; q < NQUAL; q++) if ((int)strlen(QUAL[q].sym) == len && !strncmp(QUAL[q].sym, s, (size_t)len)) return q;
+    return -1;
+}
+static int vmod(int n, int m) { return ((n % m) + m) % m; }
+/* renderVoicing: the voicing whose target (top: below, duck; bottom: above, root) is the fewest semitones from the anchor's
+ * pitch class (the first of the nearest; root: always the first), placed so that its target is that far from the anchor */
+int fl_chord_notes(int chord, int anchor, int mode, int *out)
+{
+    const int q = chord & 31, rc = (chord >> 5) % 12, ac = vmod(anchor, 12);
+    const int top = mode == FL_VMODE_BELOW || mode == FL_VMODE_DUCK, mult = top ? 1 : -1;
+    const uint8_t *v, *best = NULL;
+    int i, k, n = 0, min = 99, bd = 0;
+    if (q >= NQUAL) return 0;
+    v = &VDATA[QUAL[q].at];
+    for (i = 0; i < QUAL[q].nv; i++, v += v[0] + 1) {
+        const int t = top ? v[v[0]] : v[1], d = vmod((ac - t - rc) * mult, 12);
+        if (d < min || (mode == FL_VMODE_ROOT && !i)) { min = d; best = v; bd = d * mult; }
+        if (mode == FL_VMODE_ROOT) break;
+    }
+    if (!best) return 0;
+    {
+        const int t = top ? best[best[0]] : best[1], base = anchor - bd - t;
+        for (k = 1; k <= best[0]; k++) {
+            const int m = base + best[k];
+            if (mode == FL_VMODE_DUCK && m == anchor) continue;
+            out[n++] = m;
+        }
+    }
+    return n;
+}
+
 int fl_chunk(FPool *p, int n, int transformed, int plain)
 {
     int k[2] = {transformed, plain}, i = fl_list(p, FP_CHUNK, k, NULL, 2);
@@ -455,6 +510,80 @@ static int q_arp(const FPool *p, const FNode *n, FSpan s, FArena *a)
     return settle(a, from, mid);
 }
 
+/* a hap's part cut where cycles start (a pure's events, under an outer join): the rest pushed as haps of their own */
+static int cut_cycles(FArena *a, int k)
+{
+    while (fr_lt(fr_next_sam(a->h[k].part.b), a->h[k].part.e)) {
+        FHap rest = a->h[k];
+        rest.part.b = fr_next_sam(a->h[k].part.b);
+        a->h[k].part.e = rest.part.b;
+        if (push(a, &rest) < 0) return -1;
+        k = a->n - 1;
+    }
+    return 0;
+}
+
+/* voicing(): each chord event its notes, in the voicing's order (stack), each part cut at cycles; other values dropped */
+static int q_voice(const FPool *p, const FNode *n, FSpan s, FArena *a)
+{
+    const int from = a->n;
+    int mid, i, k, out[FL_VOICE_NOTES], keep = from;
+    if (fl_query(p, p->kids[n->kid0], s, a) < 0) return -1;
+    mid = a->n;
+    for (i = from; i < mid; i++) {
+        const FHap h = a->h[i];
+        int cnt;
+        if (h.v.kind != FV_CHORD) continue;
+        cnt = fl_chord_notes(h.v.n, n->i0, n->i1, out);
+        for (k = 0; k < cnt; k++) {
+            FHap x = h;
+            x.v.kind = FV_NOTE; x.v.n = (int16_t)out[k];
+            if (push(a, &x) < 0) return -1;
+        }
+    }
+    for (i = mid; i < a->n; i++) a->h[keep++] = a->h[i];   /* (the chords out, their notes in their place) */
+    a->n = keep;
+    for (i = from; i < keep; i++) if (cut_cycles(a, i) < 0) return -1;
+    return 0;
+}
+
+/* n(degrees).set(chords).voicing(): appLeft (each degree's whole or part queried in the chords; part the intersection,
+ * whole the degree's), then each the voicing's note it counts to (scaleStep: past the top, an octave up), cut at cycles */
+static int q_follow(const FPool *p, const FNode *n, FSpan s, FArena *a)
+{
+    const int from = a->n;
+    int mid, i, j;
+    if (fl_query(p, p->kids[n->kid0], s, a) < 0) return -1;
+    mid = a->n;
+    for (i = from; i < mid; i++) {
+        const FHap h = a->h[i];
+        const int q0 = a->n;
+        int q1;
+        if (fl_query(p, p->kids[n->kid0 + 1], h.has_whole ? h.whole : h.part, a) < 0) return -1;
+        q1 = a->n;
+        for (j = q0; j < q1; j++) {
+            FHap x = a->h[j];
+            FSpan part;
+            int notes[FL_VOICE_NOTES], cnt, d, len;
+            if (x.v.kind != FV_CHORD || h.v.kind != FV_DEGREE || !sect(h.part, x.part, &part)) { x.v.kind = 0xFF; a->h[j] = x; continue; }
+            cnt = fl_chord_notes(x.v.n, n->i0, n->i1, notes);
+            if (!cnt) { x.v.kind = 0xFF; a->h[j] = x; continue; }
+            len = cnt; d = h.v.n;
+            x.whole = h.whole; x.has_whole = h.has_whole; x.part = part;
+            x.v = h.v; x.v.kind = FV_NOTE;
+            x.v.n = (int16_t)(notes[vmod(d, len)] + (d >= 0 ? d / len : -((-d + len - 1) / len)) * 12);
+            a->h[j] = x;
+        }
+    }
+    {   /* the degrees out, the notes (not the dropped ones) in their place */
+        int keep = from;
+        for (i = mid; i < a->n; i++) if (a->h[i].v.kind != 0xFF) a->h[keep++] = a->h[i];
+        a->n = keep;
+        for (i = from; i < keep; i++) if (cut_cycles(a, i) < 0) return -1;
+    }
+    return 0;
+}
+
 int fl_query(const FPool *p, int node, FSpan s, FArena *a)
 {
     const FNode *n;
@@ -490,7 +619,7 @@ int fl_query(const FPool *p, int node, FSpan s, FArena *a)
         for (k = from; k < end0; k++) {
             FHap *h = &a->h[k];
             if (h->v.kind != FV_LANE) h->v.n = (int16_t)(h->v.n + n->i0);
-            while (fr_lt(fr_next_sam(h->part.b), h->part.e)) {   /* (the rest of it from the next cycle: a hap of its own) */
+            while (!n->i1 && fr_lt(fr_next_sam(h->part.b), h->part.e)) {   /* (the rest of it from the next cycle: a hap of its own) */
                 FHap rest = *h;
                 rest.part.b = fr_next_sam(h->part.b);
                 h->part.e = rest.part.b;
@@ -502,6 +631,8 @@ int fl_query(const FPool *p, int node, FSpan s, FArena *a)
     case FP_SWING: if (q_swing(p, n, s, a) < 0) return -1; break;
     case FP_CHUNK: if (split(p, n, s, a, q_chunk) < 0) return -1; break;
     case FP_ARP: if (q_arp(p, n, s, a) < 0) return -1; break;
+    case FP_VOICE: if (q_voice(p, n, s, a) < 0) return -1; break;
+    case FP_FOLLOW: if (q_follow(p, n, s, a) < 0) return -1; break;
     default: break;
     }
     return a->overflow ? -1 : a->n - from;

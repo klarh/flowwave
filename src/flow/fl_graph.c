@@ -38,6 +38,8 @@ int fl_cond_period(int c) { return c >= 0 && c < FL_CONDS ? COND[c].b : 0; }
 
 static const char *const PERF_NAME[FL_PERF_N] = {"FAST", "HALF", "REV", "PLY 2", "PLY 4", "THIN", "ECHO", "NUDGE", "ITER", "SWING"};
 const char *fl_perf_name(int k) { return k >= 0 && k < FL_PERF_N ? PERF_NAME[k] : "?"; }
+static const char *const VMODE_NAME[FL_VMODES] = {"BELOW", "ABOVE", "DUCK", "ROOT"};
+static const char *const VMODE_CODE[FL_VMODES] = {"below", "above", "duck", "root"};
 static const char *const EVERY_NAME[EV_COUNT] = {"REV", "FAST 2", "PLY 2", "DEGRADE"};
 /* the arpeggiator: the order the chord's notes are picked in (mini-notation indices: Strudel's arp takes them modulo the
  * chord's size, lowest first), at a rate of notes a cycle */
@@ -66,11 +68,71 @@ int fl_scale_count(void) { return NSCALES; }
 const char *fl_scale_name(int i) { return i >= 0 && i < NSCALES ? SCALES[i].name : "?"; }
 
 static const char *const KIND_NAME[FK_COUNT] = {"-", "PAD", "BEAT", "FAST", "SLOW", "REV", "PALIN", "PLY", "DEGRADE", "EUCLID", "LATE", "EVERY",
-                                                "SWING", "OFF", "ITER", "CHUNK", "SOMETIMES", "ARP", "MOTION", "GATE"};
+                                                "SWING", "OFF", "ITER", "CHUNK", "SOMETIMES", "ARP", "MOTION", "GATE", "VOICE",
+                                                "CHORD"};
 const char *fl_kind_name(int k) { return k >= 0 && k < FK_COUNT ? KIND_NAME[k] : "?"; }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 const char *fl_key_name(int k) { return KEYS[clampi(k, 0, 11)]; }
+
+/* ---- chords ---- */
+
+/* a degree's semitones above the key, in the line's scale */
+static int deg_semis(const FlLine *l, int d)
+{
+    const int s = clampi(l->scale, 0, NSCALES - 1), n = SCALES[s].n;
+    const int q = d >= 0 ? d / n : -((-d + n - 1) / n), r = d - q * n;
+    return (s == NSCALES - 1 ? r : SCALES[s].iv[r]) + 12 * q;
+}
+
+/* is the pitch class (semitones above the key) in the line's scale? */
+static int in_scale(const FlLine *l, int pc)
+{
+    const int s = clampi(l->scale, 0, NSCALES - 1);
+    int i;
+    pc = ((pc % 12) + 12) % 12;
+    if (s == NSCALES - 1) return 1;
+    for (i = 0; i < SCALES[s].n; i++) if (SCALES[s].iv[i] == pc) return 1;
+    return 0;
+}
+
+static int sym_q(const char *s) { const int q = fl_chord_find(s, (int)strlen(s)); return q < 0 ? 0 : q; }
+
+/* the scale's own chord on a root: its third and fifth (a triad), then its seventh */
+static int auto_quality(const FlLine *l, int r, int seventh)
+{
+    const int m3 = in_scale(l, r + 3), M3 = in_scale(l, r + 4), p5 = in_scale(l, r + 7);
+    const char *t;
+    if (M3 && p5) t = !seventh ? "" : in_scale(l, r + 11) ? "M7" : in_scale(l, r + 10) ? "7" : "6";
+    else if (m3 && p5) t = !seventh ? "m" : in_scale(l, r + 10) ? "m7" : in_scale(l, r + 9) ? "m6" : "m";
+    else if (m3 && in_scale(l, r + 6)) t = !seventh ? "o" : in_scale(l, r + 10) ? "h7" : in_scale(l, r + 9) ? "o7" : "o";
+    else if (M3 && in_scale(l, r + 8)) t = "aug";
+    else if (in_scale(l, r + 5) && p5) t = "sus";
+    else if (in_scale(l, r + 2) && p5) t = "2";
+    else t = M3 ? "" : m3 ? "m" : "";
+    return sym_q(t);
+}
+
+int fl_step_chord(const FlLine *l, const FlStep *s)
+{
+    const int acc = s->chord[1] == 1 ? 1 : s->chord[1] == -1 ? -1 : 0, r = deg_semis(l, s->deg) + acc;
+    const int cq = s->chord[0] > 0 ? s->chord[0] : FL_CQ_AUTO;
+    const int q = cq >= FL_CQ_FIRST ? clampi(cq - FL_CQ_FIRST, 0, fl_chord_count() - 1) : auto_quality(l, r, cq == FL_CQ_AUTO7);
+    return ((((l->key + r) % 12) + 12) % 12) * 32 + q;
+}
+
+int fl_chord_text(int chord, char *b, int len) { return snprintf(b, (size_t)len, "%s%s", KEYS[(chord >> 5) % 12], fl_chord_sym(chord & 31)); }
+
+void fl_line_voice(const FlLine *l, int *mode, int *anchor, int *follow)
+{
+    int i;
+    *mode = FL_VMODE_BELOW; *anchor = FL_VOICE_ANCHOR; *follow = -1;
+    for (i = 0; i < l->nxf; i++) if (l->xf[i].kind == FK_VOICE) {   /* (the last one) */
+        *mode = clampi(l->xf[i].p[0], 0, FL_VMODES - 1);
+        *anchor = clampi(l->xf[i].p[1], 24, 108);
+        *follow = l->kind == FK_PAD && l->xf[i].p[2] > 0 ? clampi(l->xf[i].p[2], 1, FL_LINES) - 1 : -1;
+    }
+}
 
 void fl_piece_init(FlPiece *pc)
 {
@@ -141,6 +203,7 @@ void fl_xf_init(FlXf *x, int kind)
     case FK_ARP: x->p[0] = ARP_UP; x->p[1] = 2; break;               /* up, 16 a cycle */
     case FK_MOTION: x->p[0] = 0; x->p[1] = MO_SINE; x->p[2] = 3; x->p[3] = 8; break;   /* K1, a sine over 2 cycles, 40 % */
     case FK_GATE: x->p[0] = 10; break;               /* 50 %: short enough to hear at once */
+    case FK_VOICE: x->p[0] = FL_VMODE_BELOW; x->p[1] = FL_VOICE_ANCHOR; x->p[2] = 0; break;   /* voicing()'s own; following none */
     default: break;
     }
 }
@@ -179,6 +242,7 @@ int fl_xf_param_count(const FlXf *x)
     case FK_EUCLID: return 3;
     case FK_EVERY: case FK_SWING: case FK_OFF: case FK_CHUNK: case FK_SOMETIMES: case FK_ARP: return 2;
     case FK_MOTION: return 4;
+    case FK_VOICE: return 3;
     default: return 0;
     }
 }
@@ -201,6 +265,7 @@ const char *fl_xf_param_name(const FlXf *x, int i)
     case FK_ARP: return i == 0 ? "ORDER" : i == 1 ? "RATE" : "";
     case FK_MOTION: { static const char *const mo[4] = {"MOVES", "SHAPE", "BARS", "DEPTH"}; return i >= 0 && i < 4 ? mo[i] : ""; }
     case FK_GATE: return i == 0 ? "GATE" : "";
+    case FK_VOICE: { static const char *const vo[3] = {"MODE", "ANCHOR", "FOLLOW"}; return i >= 0 && i < 3 ? vo[i] : ""; }
     default: return "";
     }
 }
@@ -232,6 +297,10 @@ int fl_xf_param_text(const FlXf *x, int i, char *b, int len)
                   return MO_PERIOD[k].d == 1 ? snprintf(b, (size_t)len, "%d", MO_PERIOD[k].n) : snprintf(b, (size_t)len, "%d/%d", MO_PERIOD[k].n, MO_PERIOD[k].d); }
         default: return snprintf(b, (size_t)len, "%+d%%", v * 5);
         }
+    case FK_VOICE:
+        if (i == 0) return snprintf(b, (size_t)len, "%s", VMODE_NAME[clampi(v, 0, FL_VMODES - 1)]);
+        if (i == 1) return snprintf(b, (size_t)len, "%s%d", KEYS[v % 12], v / 12 - 1);
+        return v ? snprintf(b, (size_t)len, "LINE %d", v) : snprintf(b, (size_t)len, "OFF");
     default: return snprintf(b, (size_t)len, "%d", v);
     }
 }
@@ -254,6 +323,7 @@ void fl_xf_param_delta(FlXf *x, int i, int d)
     case FK_SOMETIMES: lo = i == 0 ? 1 : 0; hi = i == 0 ? 19 : EV_COUNT - 1; break;
     case FK_ARP: lo = 0; hi = i == 0 ? ARP_MODES - 1 : NARP_RATE - 1; break;
     case FK_GATE: lo = 1; hi = 40; break;
+    case FK_VOICE: lo = i == 1 ? 24 : 0; hi = i == 0 ? FL_VMODES - 1 : i == 1 ? 108 : FL_LINES; break;
     case FK_MOTION: lo = i == 3 ? -20 : 0; hi = i == 0 ? FL_MOVE_GATE : i == 1 ? MO_SHAPES - 1 : i == 2 ? NMO_PERIOD - 1 : 20; break;
     default: return;
     }
@@ -349,8 +419,8 @@ static int piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, in
     uint8_t w[FL_STEPS];
     int i, nt = 0;
     if (len > 0) buf[0] = 0;
-    if (flags) *flags = l->kind == FK_BEAT ? FL_MINI_DRUMS : 0;
-    if (l->kind == FK_PAD) {
+    if (flags) *flags = l->kind == FK_BEAT ? FL_MINI_DRUMS : l->kind == FK_CHORD ? FL_MINI_CHORDS : 0;
+    if (l->kind != FK_BEAT) {
         static const char *const chance[4] = {"", "?0.25", "?0.5", "?0.75"};
         for (i = 0; i < steps;) {
             const FlStep *s = &pc->step[i];
@@ -363,8 +433,10 @@ static int piece_mini(const FlLine *l, const FlPiece *pc, char *buf, int len, in
                 Out c = {core, 0, TOK};
                 int k, notes = 1;
                 core[0] = 0;
-                for (k = 0; k < FL_CHORD; k++) notes += s->chord[k] != FL_NO_NOTE;
-                if (notes > 1) {   /* a chord: "[d,c,e]" */
+                if (l->kind == FK_CHORD) fl_chord_text(fl_step_chord(l, s), core, TOK);   /* "Am7" */
+                else for (k = 0; k < FL_CHORD; k++) notes += s->chord[k] != FL_NO_NOTE;
+                if (l->kind == FK_CHORD) c.n = (int)strlen(core);
+                else if (notes > 1) {   /* a chord: "[d,c,e]" */
                     putf(&c, "[%d", s->deg, 0);
                     for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) putf(&c, ",%d", s->chord[k], 0);
                     put(&c, "]");
@@ -445,8 +517,9 @@ static void xf_code(Out *o, const FlXf *n, int drum, int test)
     }
     case FK_OFF:
         putf(o, ".off(%d/16, x => ", n->p[0], 0);
-        if (!n->p[1] || drum) put(o, "x)");   /* (a Beat's names take no sums) */
-        else putf(o, test ? "x.add(%d))" : "x.add(n(%d)))", n->p[1], 0);
+        if (!n->p[1] || drum == 1) put(o, "x)");   /* (a Beat's names take no sums) */
+        else if (drum == 2) putf(o, "x.transpose(%d))", n->p[1], 0);   /* (a Chord line's: its notes, in semitones) */
+        else putf(o, test && drum != 3 ? "x.add(%d))" : "x.add(n(%d)))", n->p[1], 0);   /* (3: a following Pad's, n(..) even in the tests) */
         break;
     case FK_ITER: putf(o, ".iter(%d)", n->p[0], 0); break;
     case FK_CHUNK: case FK_SOMETIMES: {
@@ -518,43 +591,71 @@ static void chain_code(Out *o, const FlLine *l, const uint8_t *chain, int nchain
     if (nchain > 1) put(o, ")");
 }
 
+/* a line's music before its transforms, as code: its chain, or arrange([8, cat(..)], [4, silence], ..) in a song */
+static void body_code(Out *o, const FlLine *l, const uint8_t *chain, int nchain, const FlProject *song, int line, int test)
+{
+    int i, first = 1;
+    if (!song) { chain_code(o, l, chain, nchain, test); return; }
+    put(o, "arrange(");
+    for (i = 0; i < song->nsong; i++) {
+        const uint8_t *ch;
+        const int n = fl_song_line(song, i, line, &ch);
+        if (!song->song[i].bars) continue;
+        if (!first) put(o, ", ");
+        first = 0;
+        putf(o, "[%d, ", song->song[i].bars, 0);
+        chain_code(o, l, ch, n, test);
+        put(o, "]");
+    }
+    put(o, ")");
+    if (song->song_start) putf(o, ".late(%d)", (int)song->song_start, 0);
+}
+
+/* .anchor(n).mode("..") when not voicing()'s own, then .voicing() */
+static void voicing_code(Out *o, int mode, int anchor)
+{
+    if (anchor != FL_VOICE_ANCHOR) putf(o, ".anchor(%d)", anchor, 0);
+    if (mode != FL_VMODE_BELOW) { put(o, ".mode(\""); put(o, VMODE_CODE[mode]); put(o, "\")"); }
+    put(o, ".voicing()");
+}
+
+static int followed(const FlProject *pr, int ln);
+
+/* proj: where a following Pad finds its chords (NULL: none); song: the project when its song plays */
 static int line_code(const FlLine *l, const uint8_t *chain, int nchain, unsigned perf, const uint8_t *every, char *buf, int len, int style,
-                     const FlProject *song, int line)
+                     const FlProject *song, int line, const FlProject *proj)
 {
     Out o = {buf, 0, len};
-    const int test = style == FL_CODE_TEST, drum = l->kind == FK_BEAT;
-    int i;
+    const int test = style == FL_CODE_TEST, f = proj ? followed(proj, line) : -1;
+    const int drum = l->kind == FK_BEAT ? 1 : l->kind == FK_CHORD ? 2 : f >= 0 ? 3 : 0;   /* (the values: xf_code's sums) */
+    int i, mode, anchor, fl;
     if (len > 0) buf[0] = 0;
-    if (!test) put(&o, l->kind == FK_BEAT ? "s(" : "n(");
-    if (song) {   /* arrange([8, cat(..)], [4, silence], ..): each entry what its scene gives the line */
-        int first = 1;
-        put(&o, "arrange(");
-        for (i = 0; i < song->nsong; i++) {
-            const uint8_t *ch;
-            const int n = fl_song_line(song, i, line, &ch);
-            if (!song->song[i].bars) continue;
-            if (!first) put(&o, ", ");
-            first = 0;
-            putf(&o, "[%d, ", song->song[i].bars, 0);
-            chain_code(&o, l, ch, n, test);
-            put(&o, "]");
-        }
-        put(&o, ")");
-        if (song->song_start) putf(&o, ".late(%d)", (int)song->song_start, 0);
-    } else chain_code(&o, l, chain, nchain, test);
-    if (!test) put(&o, ")");
-    if (!test && l->kind == FK_PAD) {
+    fl_line_voice(l, &mode, &anchor, &fl);
+    put(&o, l->kind == FK_CHORD ? "chord(" : f >= 0 ? "n(" : test ? "" : l->kind == FK_BEAT ? "s(" : "n(");   /* (the tests': values) */
+    body_code(&o, l, chain, nchain, song, line, test);
+    if (!test || l->kind == FK_CHORD || f >= 0) put(&o, ")");
+    if (l->kind == FK_CHORD) voicing_code(&o, mode, anchor);
+    if (!test && l->kind == FK_PAD && f < 0) {
         char sc[64];
         snprintf(sc, sizeof sc, ".scale(\"%s%d:%s\")", KEYS[clampi(l->key, 0, 11)], l->oct, SCALES[clampi(l->scale, 0, NSCALES - 1)].code);
         put(&o, sc);
     }
     if (!test && l->level != 100) putf(&o, ".gain(%d.%02d)", l->level / 100, l->level % 100);   /* (its LEVEL) */
     for (i = 0; i < l->nxf; i++) xf_code(&o, &l->xf[i], drum, test);
+    if (f >= 0) {   /* the chords of line f (before its transforms) */
+        const FlLine *c = &proj->line[f];
+        const uint8_t *ch;
+        const int nc = fl_line_chain(proj, f, &ch);
+        put(&o, ".set(chord(");
+        body_code(&o, c, ch, nc, song, f, test);
+        put(&o, "))");
+        voicing_code(&o, mode, anchor);
+    }
     for (i = 0; i < FL_PERF_N; i++) if (perf >> i & 1u) perf_code(&o, every, i, drum, test);
     return o.n;
 }
 
-int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, NULL, buf, len, style, NULL, 0); }
+int fl_line_code(const FlLine *l, char *buf, int len, int style) { return line_code(l, l->chain, l->nchain, 0, NULL, buf, len, style, NULL, 0, NULL); }
 
 int fl_line_chain(const FlProject *p, int line, const uint8_t **chain)
 {
@@ -614,7 +715,7 @@ int fl_project_line_code(const FlProject *p, int line, char *buf, int len, int s
 {
     const uint8_t *chain;
     const int n = fl_line_chain(p, line, &chain);
-    return line_code(&p->line[line], chain, n, line_perf(p, line), p->perf_every, buf, len, style, fl_song_active(p) ? p : NULL, line);
+    return line_code(&p->line[line], chain, n, line_perf(p, line), p->perf_every, buf, len, style, fl_song_active(p) ? p : NULL, line, p);
 }
 
 /* ---- compilation ---- */
@@ -658,7 +759,7 @@ static int xf_build(FPool *p, const FlXf *n, int in, int drum)
     }
     case FK_OFF: {   /* stack(pat, f(pat.late(t))) */
         int k[2], late = fl_late(p, in, fr_make(n->p[0], 16));
-        if (n->p[1] && !drum) late = fl_add(p, late, n->p[1]);
+        if (n->p[1] && drum != 1) late = drum == 2 ? fl_transpose(p, late, n->p[1]) : fl_add(p, late, n->p[1]);   /* (2: a Chord line's notes) */
         k[0] = in; k[1] = late;
         return late < 0 ? -1 : fl_list(p, FP_STACK, k, NULL, 2);
     }
@@ -733,19 +834,57 @@ static int chain_any(const FlLine *l, const uint8_t *chain, int n)
     return 0;
 }
 
+/* a line's music before its transforms: its chain (or its hold), or in a song each entry's; -1 nothing to play, -2 full */
+static int line_body(const FlProject *pr, FlProgram *out, int ln)
+{
+    const FlLine *l = &pr->line[ln];
+    const uint8_t *chain;
+    const int nchain = fl_line_chain(pr, ln, &chain);
+    int root, i, cache[FL_PIECES], any = 0;
+    for (i = 0; i < FL_PIECES; i++) cache[i] = -2;
+    if (fl_song_active(pr)) {   /* arrange: each entry's chain sped up by its bars, in a sequence weighted by them, slowed by them all */
+        int kids[FL_SONG], total = 0, n = 0;
+        uint16_t w[FL_SONG];
+        for (i = 0; i < pr->nsong; i++) {
+            const uint8_t *ch;
+            const int nc = fl_song_line(pr, i, ln, &ch), b = pr->song[i].bars;
+            if (!b) continue;
+            if (chain_any(l, ch, nc)) any = 1;
+            kids[n] = chain_node(out, l, ch, nc, cache);
+            if (kids[n] >= 0 && b > 1) kids[n] = fl_fast(&out->pool, kids[n], fr_int(b));
+            if (kids[n] < 0) return -2;
+            w[n++] = (uint16_t)b; total += b;
+        }
+        if (!any) return -1;
+        root = n == 1 ? kids[0] : fl_list(&out->pool, FP_SEQ, kids, w, n);
+        if (root >= 0 && total > 1) root = fl_slow(&out->pool, root, fr_int(total));
+        if (root >= 0 && pr->song_start) root = fl_late(&out->pool, root, fr_int((int64_t)pr->song_start));
+    } else {
+        if (!nchain || !chain_any(l, chain, nchain)) return -1;   /* (nothing to play: no nodes spent) */
+        root = chain_node(out, l, chain, nchain, cache);
+    }
+    return root < 0 ? -2 : root;
+}
+
+/* the chords a Pad follows: line f's, when it is a Chord line (muted or not); -1 none */
+static int followed(const FlProject *pr, int ln)
+{
+    int mode, anchor, f;
+    fl_line_voice(&pr->line[ln], &mode, &anchor, &f);
+    return f >= 0 && f != ln && pr->line[f].kind == FK_CHORD ? f : -1;
+}
+
 int fl_compile(const FlProject *pr, FlProgram *out)
 {
-    const int song = fl_song_active(pr);
     int ln;
     fl_pool_reset(&out->pool);
     out->gen++;
     out->proj = pr;
     for (ln = 0; ln < FL_LINES; ln++) {
         const FlLine *l = &pr->line[ln];
-        const uint8_t *chain;
-        const int nchain = fl_line_chain(pr, ln, &chain);
         const unsigned perf = line_perf(pr, ln);
-        int root = -1, i, cache[FL_PIECES], any = 0;
+        const int f = followed(pr, ln);
+        int root, i, mode, anchor, fl, vals;
         FlOut *o = &out->out[ln];
         o->root = -1;
         o->drum = l->kind == FK_BEAT;
@@ -754,34 +893,22 @@ int fl_compile(const FlProject *pr, FlProgram *out)
         o->key = (uint8_t)clampi(l->key, 0, 11);
         o->octave = (uint8_t)clampi(l->oct, 0, 7);
         if (l->mute) continue;
-        for (i = 0; i < FL_PIECES; i++) cache[i] = -2;
-        if (song) {   /* arrange: each entry's chain sped up by its bars, in a sequence weighted by them, slowed by them all */
-            int kids[FL_SONG], total = 0, n = 0;
-            uint16_t w[FL_SONG];
-            for (i = 0; i < pr->nsong; i++) {
-                const uint8_t *ch;
-                const int nc = fl_song_line(pr, i, ln, &ch), b = pr->song[i].bars;
-                if (!b) continue;
-                if (chain_any(l, ch, nc)) any = 1;
-                kids[n] = chain_node(out, l, ch, nc, cache);
-                if (kids[n] >= 0 && b > 1) kids[n] = fl_fast(&out->pool, kids[n], fr_int(b));
-                if (kids[n] < 0) { out->pool.full = 1; break; }
-                w[n++] = (uint16_t)b; total += b;
-            }
-            if (!any || i < pr->nsong) continue;
-            root = n == 1 ? kids[0] : fl_list(&out->pool, FP_SEQ, kids, w, n);
-            if (root >= 0 && total > 1) root = fl_slow(&out->pool, root, fr_int(total));
-            if (root >= 0 && pr->song_start) root = fl_late(&out->pool, root, fr_int((int64_t)pr->song_start));
-        } else {
-            if (!nchain || !chain_any(l, chain, nchain)) continue;   /* (nothing to play: no nodes spent) */
-            root = chain_node(out, l, chain, nchain, cache);
-            if (root < 0) { out->pool.full = 1; continue; }
+        vals = o->drum ? 1 : l->kind == FK_CHORD ? 2 : 0;   /* (xf_build: what OFF's sums add to) */
+        root = line_body(pr, out, ln);
+        if (root == -2) { out->pool.full = 1; continue; }
+        if (root < 0) continue;
+        fl_line_voice(l, &mode, &anchor, &fl);
+        if (l->kind == FK_CHORD) root = fl_voice(&out->pool, root, anchor, mode);   /* chord(..).voicing(), then the transforms */
+        for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root, vals);
+        if (root >= 0 && f >= 0) {   /* n(..).set(chord(..)).voicing(): the chord line's chords, before its transforms */
+            const int ch = line_body(pr, out, f);
+            if (ch == -2) { out->pool.full = 1; continue; }
+            root = ch < 0 ? fl_silence(&out->pool) : fl_follow(&out->pool, root, ch, anchor, mode);
         }
-        for (i = 0; root >= 0 && i < l->nxf; i++) root = xf_build(&out->pool, &l->xf[i], root, o->drum);
         for (i = 0; root >= 0 && i < FL_PERF_N; i++) if (perf >> i & 1u) {
             const FlXf x = perf_xf(i);
             const int every = pr->perf_every[i];
-            root = every > 1 ? fl_first_of(&out->pool, every, xf_build(&out->pool, &x, root, o->drum), root) : xf_build(&out->pool, &x, root, o->drum);
+            root = every > 1 ? fl_first_of(&out->pool, every, xf_build(&out->pool, &x, root, vals), root) : xf_build(&out->pool, &x, root, vals);
         }
         if (root < 0) continue;
         o->root = root;

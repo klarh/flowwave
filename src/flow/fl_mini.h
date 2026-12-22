@@ -4,7 +4,7 @@
 #define FL_MINI_H
 #include "fl_pat.h"
 
-enum { FL_MINI_DRUMS = 1 };   /* drum names (bd sd hh ...) are lanes, before note names (cb is the cowbell, not C flat) */
+enum { FL_MINI_DRUMS = 1, FL_MINI_CHORDS = 2 };   /* FL_MINI_CHORDS: atoms are chord symbols (Am7, Eb, F#o), FV_CHORD */   /* drum names (bd sd hh ...) are lanes, before note names (cb is the cowbell, not C flat) */
 
 int fl_mini_ex(FPool *p, const char *s, int flags, const char **err);
 int fl_mini_atom(const char *a, int len, int flags, FVal *v);

@@ -48,7 +48,8 @@ typedef struct {
     uint16_t perf_latch;    /* PERFORM: transforms latched on (SHIFT + the key) */
     int rec;                /* KEYS: recording into the piece playing */
     int keys_oct;           /* KEYS: the white keys' degrees moved by this */
-    struct { int8_t inst, note, drum, step, piece; float at; } live[27];   /* KEYS: each key's note sounding (note -1 none) */
+    struct { int8_t inst, note, drum, step, piece; int16_t chord; float at; } live[27];   /* KEYS: each key's note sounding (note -1 none;
+                                                                  * chord >= 0: a Chord line's, its voicing's notes) */
     uint32_t rec_ms; int rec_step;   /* (a chord: keys struck together go to one step) */
     GCanvas *cv;            /* where it draws: the host's (the FM-1: Fune's own canvas), or own_cv */
     GCanvas own_cv;

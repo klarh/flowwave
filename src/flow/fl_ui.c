@@ -71,14 +71,28 @@ static void start_sound(KApp *a, int t)
     }
 }
 
+/* a line made another kind: a Pad's chord notes and a Chord line's qualities are not each other's (cleared); an empty
+ * piece of a new Chord line four steps, a chord a beat */
+static void line_kind(FlLine *l, int k)
+{
+    int p, i;
+    if ((l->kind == FK_CHORD) != (k == FK_CHORD))
+        for (p = 0; p < FL_PIECES; p++) {
+            FlPiece *P = &l->piece[p];
+            if (k == FK_CHORD && fl_piece_empty(l, P)) P->len = 4;
+            for (i = 0; i < FL_STEPS; i++) P->step[i].chord[0] = P->step[i].chord[1] = FL_NO_NOTE;
+        }
+    l->kind = (uint8_t)k;
+}
+
 /* a line's kind follows its instrument (a drum kit plays a Beat); 1 if any changed */
 static int kinds_follow(FlUi *u)
 {
     int i, changed = 0;
     for (i = 0; i < FL_LINES; i++) {
         FlLine *l = &u->proj.line[i];
-        const int k = engine_drum(u, l->inst) ? FK_BEAT : FK_PAD;
-        if (l->kind != k) { l->kind = (uint8_t)k; changed = 1; }
+        const int k = engine_drum(u, l->inst) ? FK_BEAT : l->kind == FK_CHORD ? FK_CHORD : FK_PAD;   /* (a Chord line stays one on a synth) */
+        if (l->kind != k) { line_kind(l, k); changed = 1; }
     }
     return changed;
 }
@@ -126,7 +140,7 @@ int fl_ui_init(FlUi *u, KApp *app, FlSched *sched, void (*lock)(int on), GCanvas
     u->add_kind = FK_FAST;
     u->scene = -1;
     u->pend_off = -1; u->adv_id = -1;
-    for (i = 0; i < 27; i++) u->live[i].note = -1;
+    for (i = 0; i < 27; i++) { u->live[i].note = -1; u->live[i].chord = -1; }
     fl_project_init(&u->proj);
     k_theme(&u->th, K_THEME_DARK);
     if (canvas) u->cv = canvas;
@@ -250,8 +264,16 @@ static void kind_turn(FlUi *u, int d)
 {
     FlLine *l = ln(u);
     FlXf *x = focused_xf(u);
-    if (u->node == 0) {   /* the source: the instrument it plays */
-        l->inst = (uint8_t)wrapn(l->inst + (d > 0 ? 1 : -1), FL_INSTR);
+    if (u->node == 0) {   /* the source: the instrument it plays, and on a synth a Pad or a Chord line (1 BEAT, 2 PAD, 2 CHORD ..) */
+        int at[FL_INSTR * 2], n = 0, i, cur = 0;
+        for (i = 0; i < FL_INSTR; i++) {
+            if (engine_drum(u, i)) at[n++] = i * 2;
+            else { at[n++] = i * 2; at[n++] = i * 2 + 1; }
+        }
+        for (i = 0; i < n; i++) if (at[i] == l->inst * 2 + (l->kind == FK_CHORD)) cur = i;
+        cur = wrapn(cur + (d > 0 ? 1 : -1), n);
+        l->inst = (uint8_t)(at[cur] / 2);
+        line_kind(l, at[cur] & 1 ? FK_CHORD : l->kind == FK_BEAT ? FK_BEAT : FK_PAD);
         kinds_follow(u);
         sound_toast(u);
     } else if (!x) {   /* "+": a transform added at once, so it is heard */
@@ -399,6 +421,13 @@ static void preview(FlUi *u, int step, int lane)
         const uint32_t step_ms = (uint32_t)(240000u / (u->proj.bpm ? u->proj.bpm : 120) / (P->len ? P->len : 16)) * (s->len ? s->len : 1);
         int k;
         if (!s->on) return;
+        if (l->kind == FK_CHORD) {   /* its voicing's notes */
+            int notes[8], mode, anchor, f, n = 0;
+            fl_line_voice(l, &mode, &anchor, &f);
+            n = fl_chord_notes(fl_step_chord(l, s), anchor, mode, notes);
+            for (k = 0; k < n; k++) fl_sched_preview(u->sched, u->lock, l->inst, notes[k], 0, step_ms < PREVIEW_MS ? step_ms : PREVIEW_MS, u->line, tag);
+            return;
+        }
         for (k = -1; k < FL_CHORD; k++) {
             const int deg = k < 0 ? s->deg : s->chord[k];
             FVal v = {0, FV_DEGREE, 100, 0};
@@ -416,6 +445,28 @@ static uint32_t rnd(FlUi *u)
     uint32_t x = u->gen_seed ? u->gen_seed : (u->now_ms | 1u) * 2654435761u;
     x ^= x << 13; x ^= x >> 17; x ^= x << 5;
     return u->gen_seed = x ? x : 1u;
+}
+
+/* a Chord line: a progression, a chord a quarter of the piece, the scale's own chords, from I to where the next turn
+ * leads (IV, V, vi, ii ...), now and then a seventh */
+static void gen_chords(FlUi *u, FlPiece *P)
+{
+    static const int8_t next[7][3] = {{3, 4, 5}, {4, 4, 6}, {5, 3, 5}, {4, 0, 1}, {0, 5, 3}, {1, 3, 4}, {0, 0, 2}};
+    const int q = P->len >= 4 ? P->len / 4 : 1;
+    int i, deg = 0;
+    for (i = 0; i < FL_STEPS; i++) {   /* (each step cleared but its locks) */
+        FlStep *s = &P->step[i];
+        uint8_t lk[FL_LOCKS];
+        memcpy(lk, s->lk, sizeof lk);
+        step_clear(s);
+        memcpy(s->lk, lk, sizeof lk);
+    }
+    for (i = 0; i < P->len; i += q) {
+        FlStep *s = &P->step[i];
+        if (i) deg = next[deg][rnd(u) % 3];
+        s->on = 1; s->deg = (int8_t)deg; s->len = (uint8_t)q;
+        s->chord[0] = (int8_t)(rnd(u) % 4 == 0 ? FL_CQ_AUTO7 : FL_CQ_AUTO);
+    }
 }
 
 /* a Pad: notes on the strong steps more often, a melody wandering by small steps from the root */
@@ -459,10 +510,56 @@ static void gen_lane(FlUi *u, FlPiece *P, int lane)
 static void generate(FlUi *u)
 {
     FlLine *l = ln(u);
-    if (l->kind == FK_BEAT) gen_lane(u, pc(u), u->lane[u->line]); else gen_pad(u, pc(u));
+    if (l->kind == FK_BEAT) gen_lane(u, pc(u), u->lane[u->line]); else if (l->kind == FK_CHORD) gen_chords(u, pc(u)); else gen_pad(u, pc(u));
     fl_ui_publish(u);
     snprintf(u->toast, sizeof u->toast, "MADE UP: VARIATION %d", ++u->gen_n);
     toast_show(u);
+}
+
+/* a chord's name for the screen (the pix5 font has capitals only: Dm7 would read DM7): its root (a flat drawn as one), and
+ * its kind as jazz writes it, short (2: the grid's cells) or whole. Strudel's own names are in the code. In fl_chord_find's
+ * order: '' m 7 m7 M7 9 m9 M9 6 m6 o o7 aug 2 sus add9 h7 */
+static void chord_show(int chord, char *b, int len, int brief)
+{
+    static const char *const LONG[17] = {"", "-", "7", "-7", "^7", "9", "-9", "^9", "6", "-6", "O", "O7", "+", "SUS2", "SUS4", "ADD9", "@7"};
+    static const char *const SHORT[17] = {"", "-", "7", "-7", "^7", "9", "-9", "^9", "6", "-6", "O", "O7", "+", "S2", "S4", "A9", "@7"};
+    const int q = chord % 32;
+    char r[16];
+    fl_chord_text(chord, r, sizeof r);
+    if (r[1] == 'b') r[1] = '`';
+    r[r[1] == '`' || r[1] == '#' ? 2 : 1] = 0;
+    snprintf(b, (size_t)len, "%s%s", r, q < 17 ? (brief ? SHORT : LONG)[q] : "?");
+}
+
+/* a Chord line's white key: 1-7 the scale's chord on I..VII, 9-15 its seventh, 8 and 16 the root a semitone down, up;
+ * SHIFT + white n: Strudel Flow's chord n (MAJ MIN 7 MIN7 MAJ7 9 MIN9 MAJ9 6 MIN6 DIM DIM7 AUG SUS2 SUS4 ADD9; again: the
+ * scale's own). Its own chord tapped: a rest (as a Pad's note) */
+static void chord_key(FlUi *u, int id)
+{
+    FlLine *l = ln(u);
+    FlStep *s = &pc(u)->step[u->cursor];
+    char b[16];
+    if (u->shift) {
+        const int q = FL_CQ_FIRST + id;
+        if (!s->on) { s->on = 1; s->deg = 0; s->chord[1] = FL_NO_NOTE; }
+        s->chord[0] = (int8_t)(s->chord[0] == q ? FL_CQ_AUTO : q);
+    } else if (id == 7 || id == 15) {
+        const int a = id == 7 ? -1 : 1;
+        if (!s->on) { say(u, "NO CHORD HERE TO SHARPEN OR FLATTEN"); return; }
+        s->chord[1] = (int8_t)(s->chord[1] == a ? FL_NO_NOTE : a);
+    } else {
+        const int deg = id % 8, cq = id < 8 ? FL_CQ_AUTO : FL_CQ_AUTO7;
+        if (s->on && s->deg == deg && (s->chord[0] > 0 ? s->chord[0] : FL_CQ_AUTO) == cq && s->chord[1] == FL_NO_NOTE && !u->auto_next) {
+            u->pend_off = id; u->pend_step = u->cursor; preview(u, u->cursor, -1);   /* (a rest when let go, if only tapped) */
+            return;
+        }
+        s->on = 1; s->deg = (int8_t)deg; s->chord[0] = (int8_t)cq; s->chord[1] = FL_NO_NOTE;
+        if (u->auto_next) u->adv_id = id;
+    }
+    fl_ui_publish(u);
+    preview(u, u->cursor, -1);
+    chord_show(fl_step_chord(l, s), b, sizeof b, 0);
+    say(u, "STEP %d.%d: %s", BEAT_OF(u, u->cursor), b);
 }
 
 /* TIE: the note before the cursor held on over it, and on */
@@ -489,12 +586,13 @@ static void piece_transpose(FlUi *u, int d)
     for (i = 0; i < FL_STEPS; i++) {
         const FlStep *s = &P->step[i];
         if (!deg_ok(s->deg + d)) { say(u, "AS FAR AS IT GOES"); return; }
+        if (ln(u)->kind == FK_CHORD) continue;   /* (a Chord line's chord[]: its quality, not notes) */
         for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE && !deg_ok(s->chord[k] + d)) { say(u, "AS FAR AS IT GOES"); return; }
     }
     for (i = 0; i < FL_STEPS; i++) {
         FlStep *s = &P->step[i];
         s->deg = (int8_t)(s->deg + d);
-        for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) s->chord[k] = (int8_t)(s->chord[k] + d);
+        if (ln(u)->kind != FK_CHORD) for (k = 0; k < FL_CHORD; k++) if (s->chord[k] != FL_NO_NOTE) s->chord[k] = (int8_t)(s->chord[k] + d);
     }
     fl_ui_publish(u);
     if (stopped(u)) preview(u, u->cursor, -1);
@@ -522,12 +620,12 @@ static void step_release(FlUi *u, int id)
     if (id == 16 + BK_T2A) { u->goto_held = 0; return; }
     if (id == u->adv_id) {   /* ADVANCE: on past the note just entered */
         u->adv_id = -1;
-        if (ln(u)->kind == FK_PAD) cursor_move(u, clampi(pc(u)->step[u->cursor].len, 1, FL_STEPS));
+        if (ln(u)->kind != FK_BEAT) cursor_move(u, clampi(pc(u)->step[u->cursor].len, 1, FL_STEPS));
         return;
     }
     if (id != u->pend_off) return;
     u->pend_off = -1;
-    if (u->edited || ln(u)->kind != FK_PAD) return;
+    if (u->edited || ln(u)->kind == FK_BEAT) return;
     pc(u)->step[u->pend_step].on = 0;
     fl_ui_publish(u);
 }
@@ -557,6 +655,7 @@ static void key_step(FlUi *u, int id)
         if (id < P->len) { u->cursor = id; say(u, "STEP %d.%d", BEAT_OF(u, id)); }
         return;
     }
+    if (id < 16 && l->kind == FK_CHORD) { chord_key(u, id); return; }
     if (id < 16) {   /* the selected step's note (SHIFT: a chord's) */
         FlStep *s = &P->step[u->cursor];
         if (u->shift) chord_toggle(u, s, id);
@@ -851,7 +950,11 @@ static void rec_note(FlUi *u, int id)
     u->piece[u->line] = k;
     u->live[id].step = (int8_t)step; u->live[id].piece = (int8_t)k; u->live[id].at = (float)pos;
     if (l->kind == FK_BEAT) { if (id < FL_LANES) P->lane[id] |= (uint16_t)(1u << step); }
-    else {
+    else if (l->kind == FK_CHORD) {   /* the chord played, at the step */
+        FlStep *s = &P->step[step];
+        step_clear(s); s->on = 1; s->deg = (int8_t)(id % 8 + u->keys_oct);
+        s->chord[0] = (int8_t)(id < 8 ? FL_CQ_AUTO : FL_CQ_AUTO7);
+    } else {
         FlStep *s = &P->step[step];
         const int deg = id + u->keys_oct;
         if (s->on && u->rec_step == step && u->now_ms - u->rec_ms < CHORD_MS) chord_toggle(u, s, deg);
@@ -877,15 +980,49 @@ static void rec_release(FlUi *u, int id)
     if (s->on && steps > 1) { s->len = (uint8_t)clampi(steps, 1, FL_STEPS); fl_ui_publish(u); }
 }
 
+/* KEYS on a Chord line: a white key's chord (1-7 the scale's on I..VII, 9-15 sevenths), its voicing's notes; returns how many */
+static int live_chord(FlUi *u, int id, int *chord, int *notes)
+{
+    const FlLine *l = ln(u);
+    FlStep st;
+    int mode, anchor, f;
+    if (id == 7 || id == 15) return 0;
+    memset(&st, 0, sizeof st);
+    st.on = 1; st.deg = (int8_t)(id % 8 + u->keys_oct); st.chord[0] = (int8_t)(id < 8 ? FL_CQ_AUTO : FL_CQ_AUTO7); st.chord[1] = FL_NO_NOTE;
+    *chord = fl_step_chord(l, &st);
+    fl_line_voice(l, &mode, &anchor, &f);
+    return fl_chord_notes(*chord, anchor, mode, notes);
+}
+
 static void live_off(FlUi *u, int id)
 {
     if (u->live[id].note < 0) return;
-    if (u->sched && !u->live[id].drum) fl_sched_live(u->sched, u->lock, u->live[id].inst, u->live[id].note, 0, 0, 0);
-    u->live[id].note = -1;
+    if (u->sched && u->live[id].chord >= 0) {   /* (a chord: its notes again, as voiced) */
+        int notes[8], mode, anchor, f, n, k;
+        fl_line_voice(ln(u), &mode, &anchor, &f);
+        n = fl_chord_notes(u->live[id].chord, anchor, mode, notes);
+        for (k = 0; k < n; k++) fl_sched_live(u->sched, u->lock, u->live[id].inst, notes[k], 0, 0, 0);
+    } else if (u->sched && !u->live[id].drum) fl_sched_live(u->sched, u->lock, u->live[id].inst, u->live[id].note, 0, 0, 0);
+    u->live[id].note = -1; u->live[id].chord = -1;
 }
 
 static void key_keys(FlUi *u, int id, int down)
 {
+    if (id < 16 && ln(u)->kind == FK_CHORD) {   /* a chord a key */
+        if (down) {
+            int notes[8], chord, n = live_chord(u, id, &chord, notes), k;
+            if (n <= 0) return;
+            live_off(u, id);
+            u->live[id].inst = (int8_t)ln(u)->inst; u->live[id].note = (int8_t)notes[0]; u->live[id].drum = 0;
+            u->live[id].chord = (int16_t)chord; u->live[id].step = -1;
+            for (k = 0; u->sched && k < n; k++) fl_sched_live(u->sched, u->lock, ln(u)->inst, notes[k], 100, 1, 0);
+            if (u->rec && u->sched && u->sched->running) rec_note(u, id);
+        } else if (u->live[id].note >= 0) {
+            if (u->rec) rec_release(u, id);
+            live_off(u, id);
+        }
+        return;
+    }
     if (id < 16) {
         if (down) {
             int drum, note = live_note(u, id, &drum);
@@ -1007,7 +1144,7 @@ int fl_ui_action(FlUi *u, const KAction *e)
             if (u->shift) { lock_turn(u, &pc(u)->step[u->cursor], e->a, d); return 1; }   /* the selected step's locks */
             if (u->keys_down > 0 && u->step_page == 1) {   /* the held step's (a Beat's: each held one's) velocity and nudge */
                 int i;
-                if (l->kind == FK_PAD) step_ex_turn(u, &pc(u)->step[u->cursor], e->a, d);
+                if (l->kind != FK_BEAT) step_ex_turn(u, &pc(u)->step[u->cursor], e->a, d);
                 else for (i = 0; i < 16; i++) if (u->held >> i & 1u) step_ex_turn(u, &pc(u)->step[i], e->a, d);
                 return 1;
             }
@@ -1088,6 +1225,10 @@ static const Help HELP_PAD = {
     {"PIECE <", "PIECE >", "COPY>NEXT", "STEP <", "STEP >", "GO TO", "ADVANCE", "RESET", "REST", "TIE"},
     {"COPY", "PASTE", "CLEAR", "TRANSP -", "TRANSP +", "ROTATE <", "ROTATE >", "UNLOCK", "MAKE UP", ""},
     {"WHITE: THE STEP'S NOTE. SHIFT: CHORD", "HOLD GO TO + WHITE: JUMP TO THAT STEP", "HOLD A KEY: KNOBS EDIT IT", "HOLD A KEY + SELECT: VELOCITY/NUDGE"}};
+static const Help HELP_CHORD = {
+    {"PIECE <", "PIECE >", "COPY>NEXT", "STEP <", "STEP >", "GO TO", "ADVANCE", "RESET", "REST", "TIE"},
+    {"COPY", "PASTE", "CLEAR", "ROOT -", "ROOT +", "ROTATE <", "ROTATE >", "UNLOCK", "MAKE UP", ""},
+    {"WHITE 1-7: CHORD ON I-VII. 9-15: 7THS", "WHITE 8: ROOT FLAT. 16: ROOT SHARP", "SHIFT+WHITE: ITS KIND (MAJ MIN 7 ..)", "+ VOICE: MODE ANCHOR. A PAD: FOLLOW"}};
 static const Help HELP_BEAT = {
     {"PIECE <", "PIECE >", "COPY>NEXT", "BD", "SD", "CH", "OH", "CP", "LT", "HT"},
     {"COPY", "PASTE", "CLEAR", "", "", "", "", "CLR LANE", "MAKE UP", "RIM"},
@@ -1116,7 +1257,7 @@ static const Help *help_for(const FlUi *u)
     case FL_VIEW_SONG: return &HELP_SONG;
     case FL_VIEW_PERFORM: return &HELP_PERFORM;
     case FL_VIEW_KEYS: return &HELP_KEYS;
-    default: return ln((FlUi *)u)->kind == FK_BEAT ? &HELP_BEAT : &HELP_PAD;
+    default: return ln((FlUi *)u)->kind == FK_BEAT ? &HELP_BEAT : ln((FlUi *)u)->kind == FK_CHORD ? &HELP_CHORD : &HELP_PAD;
     }
 }
 
@@ -1183,6 +1324,13 @@ int fl_ui_key_level(FlUi *u, int id)
     {   /* a Pad: the white keys the selected step's note (its chord's at half); GO TO held: the steps, as a Beat's */
         const FlStep *s = &P->step[u->cursor];
         if (id < 16 && u->goto_held) return id >= P->len ? 0 : id == u->cursor ? FULL : P->step[id].on ? FULL / 4 : 0;
+        if (id < 16 && l->kind == FK_CHORD) {   /* its root's key (a seventh: 9-15), the flat or the sharp; SHIFT: its quality */
+            const int cq = s->chord[0] > 0 ? s->chord[0] : FL_CQ_AUTO, d = ((s->deg % 7) + 7) % 7;
+            if (!s->on) return 0;
+            if (u->shift) return cq == FL_CQ_FIRST + id ? FULL : 0;
+            if (id == 7 || id == 15) return s->chord[1] == (id == 7 ? -1 : 1) ? FULL / 2 : 0;
+            return id == (cq == FL_CQ_AUTO7 ? d + 8 : d) ? FULL : 0;
+        }
         if (id < 16) {
             int k;
             if (!s->on) return 0;
@@ -1228,6 +1376,7 @@ static void xf_label(const FlXf *x, char *b, int len)
         if (x->p[0] >= FL_MOVE_GATE) snprintf(b, (size_t)len, "GATE %.4s", v); else snprintf(b, (size_t)len, "K%d %.4s", x->p[0] + 1, v);
         break;
     case FK_GATE: snprintf(b, (size_t)len, "GATE %d%%", x->p[0] * 5); break;
+    case FK_VOICE: if (x->p[2]) snprintf(b, (size_t)len, "FOLLOW %d", x->p[2]); else { fl_xf_param_text(x, 0, v, sizeof v); snprintf(b, (size_t)len, "%s", v); } break;
     default: snprintf(b, (size_t)len, "%s", fl_kind_name(x->kind)); break;
     }
 }
@@ -1239,7 +1388,7 @@ static void draw_header(FlUi *u, double pos)
     const KTheme *t = &u->th;
     char b[32];
     g_fill(c, 0, 0, W, HEAD_H, t->surf);
-    g_text(c, 6, 2, GF_S, u->view == FL_VIEW_STEP ? (ln(u)->kind == FK_BEAT ? "BEAT" : "PAD") : VIEW[clampi(u->view, 0, 4)],
+    g_text(c, 6, 2, GF_S, u->view == FL_VIEW_STEP ? fl_kind_name(ln(u)->kind) : VIEW[clampi(u->view, 0, 4)],
            u->view == FL_VIEW_PERFORM ? t->accent : t->theme);   /* (STEP: the line's kind, which the keys follow) */
     if (pos >= 0) {
         const int beat = (int)fl_floor((pos - fl_floor(pos)) * 4.0);
@@ -1293,8 +1442,8 @@ static void draw_lines(FlUi *u, double pos)
         g_rrect(c, x, y, w, LINE_H, 3, fill);
         if (u->view == FL_VIEW_PERFORM && (u->proj.perf_lines >> i & 1u) && u->proj.perf) g_rrect_frame(c, x, y, w, LINE_H, 3, t->accent, fill);
         if (playing_entry(u, i, pos, NULL, &piece) >= 0 && !empty && !l->mute)
-            snprintf(b, sizeof b, "%d %s %c%s", i + 1, l->kind == FK_BEAT ? "BEAT" : "PAD", 'A' + piece, u->proj.hold[i] != FL_HOLD_NONE ? "!" : "");
-        else snprintf(b, sizeof b, "%d %s%s", i + 1, l->kind == FK_BEAT ? "BEAT" : "PAD", l->mute ? " M" : "");
+            snprintf(b, sizeof b, "%d %s %c%s", i + 1, fl_kind_name(l->kind), 'A' + piece, u->proj.hold[i] != FL_HOLD_NONE ? "!" : "");
+        else snprintf(b, sizeof b, "%d %s%s", i + 1, fl_kind_name(l->kind), l->mute ? " M" : "");
         g_pix5(c, x + 4, y + 3, b, here ? t->ink : empty || l->mute ? t->dim : t->text, 1);
     }
 }
@@ -1379,7 +1528,11 @@ static void draw_grid(FlUi *u, double pos)
                   u->view == FL_VIEW_KEYS && u->keys_oct ? (u->keys_oct > 0 ? " UP" : " DOWN") : "");
     g_pix5(c, x0, GRID_Y, b, t->mid, 1);
     if (u->view == FL_VIEW_KEYS) g_pix5(c, W - x0 - g_pix5_w(u->rec ? "REC" : "PLAY", 1), GRID_Y, u->rec ? "REC" : "PLAY", u->rec ? t->rec : t->dim, 1);
-    else if (!beat) { snprintf(b, sizeof b, "STEP %d.%d", BEAT_OF(u, u->cursor)); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
+    else if (l->kind == FK_CHORD) {   /* the step's chord, and where */
+        char ch[16] = "-";
+        if (P->step[u->cursor].on) chord_show(fl_step_chord(l, &P->step[u->cursor]), ch, sizeof ch, 0);
+        snprintf(b, sizeof b, "%s  %d.%d", ch, BEAT_OF(u, u->cursor)); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1);
+    } else if (!beat) { snprintf(b, sizeof b, "STEP %d.%d", BEAT_OF(u, u->cursor)); g_pix5(c, W - x0 - g_pix5_w(b, 1), GRID_Y, b, t->accent, 1); }
     for (i = 0; i < 16; i++) {
         const int x = x0 + i * cw, inside = i < len;
         const FlStep *s = &P->step[i];
@@ -1399,6 +1552,18 @@ static void draw_grid(FlUi *u, double pos)
         }
         if (!beat && on) {
             int r, notes = 0;
+            if (l->kind == FK_CHORD) {   /* its root, and the quality's first letters under it */
+                char q[8];
+                const int ch = fl_step_chord(l, s);
+                chord_show(ch, q, sizeof q, 1);
+                r = q[1] == '`' || q[1] == '#' ? 2 : 1;
+                snprintf(b, sizeof b, "%.*s", r, q);
+                memmove(q, q + r, strlen(q + r) + 1);
+                g_pix5(c, x + (cw - g_pix5_w(b, 1)) / 2, y + 4, b, t->ink, 1);
+                if (q[0]) g_pix5(c, x + (cw - g_pix5_w(q, 1)) / 2, y + 13, q, t->ink, 1);
+                if (s->len > 1) held_to = i + s->len - 1;
+                goto marks;
+            }
             snprintf(b, sizeof b, "%d", s->deg);
             g_pix5(c, x + (cw - g_pix5_w(b, 1)) / 2, y + 4, b, t->ink, 1);
             for (r = 0; r < FL_CHORD; r++) if (s->chord[r] != FL_NO_NOTE) notes++;
@@ -1407,6 +1572,7 @@ static void draw_grid(FlUi *u, double pos)
             if (s->cond) g_fill(c, x + cw - 5, y + 2, 2, 2, t->ink);                     /* (a condition: a dot top right) */
             if (s->len > 1) held_to = i + s->len - 1;
         }
+    marks:
         if (inside && fl_step_tagged(s)) g_fill(c, x + cw - 6, y + h - 4, 3, 2, t->accent);   /* (locks) */
         if (i == u->cursor && (!beat || u->shift)) g_fill(c, x + 1, y + h + 2, cw - 2, 2, t->accent);
         if (i % bs == 0 && i < len) g_fill(c, x + 1, y - 3, cw * (i + bs <= len ? bs : len - i) - 2, 1, t->line);   /* (the beats: 3 steps each in a triplet piece) */
@@ -1493,7 +1659,7 @@ static void draw_keymap(FlUi *u)
     char b[48];
     int g, j, k;
     g_fill(c, 0, y0, W, H - y0, k_mix(t->bg, t->surf, 70));
-    snprintf(b, sizeof b, "%s%s KEYS.", view[clampi(u->view, 0, 4)], u->view == FL_VIEW_STEP ? (ln(u)->kind == FK_BEAT ? " BEAT" : " PAD") : "");
+    snprintf(b, sizeof b, "%s%s KEYS.", view[clampi(u->view, 0, 4)], u->view == FL_VIEW_STEP ? (ln(u)->kind == FK_BEAT ? " BEAT" : ln(u)->kind == FK_CHORD ? " CHORD" : " PAD") : "");
     g_pix5(c, 4, y0 + 3, b, t->text, 1);
     g_pix5(c, 4 + g_pix5_w(b, 1) + 6, y0 + 3, "WITH SHIFT", t->accent, 1);
     for (g = 0; g < 4; g++) {
@@ -1596,7 +1762,7 @@ static void draw_cards(FlUi *u)
             snprintf(name, sizeof name, "%s", lock_name(u, k));
             lock_text(u, k, s->lk[k], val, sizeof val);
             if (s->lk[k] != FL_LOCK_NONE) face = k_mix(t->surf, t->accent, 30);
-        } else if (u->view == FL_VIEW_STEP && u->keys_down > 0 && l->kind == FK_PAD) {
+        } else if (u->view == FL_VIEW_STEP && u->keys_down > 0 && l->kind != FK_BEAT) {
             const FlStep *s = &pc(u)->step[u->cursor];
             snprintf(name, sizeof name, "%s", step_names[k]);
             if (k == 0) snprintf(val, sizeof val, "%s", fl_cond_name(s->cond));

@@ -53,7 +53,7 @@ static int strudel(const FlProject *p, FILE *o)
         const FlLine *l = &p->line[i];
         if (!line_used(p, i)) continue;
         fl_project_line_code(p, i, code, (int)sizeof code, FL_CODE_STRUDEL);
-        fprintf(o, "  // line %d: %s on instrument %d%s\n", i + 1, l->kind == FK_BEAT ? "BEAT" : "PAD", l->inst + 1, l->mute ? " (muted)" : "");
+        fprintf(o, "  // line %d: %s on instrument %d%s\n", i + 1, fl_kind_name(l->kind), l->inst + 1, l->mute ? " (muted)" : "");
         if (l->kind == FK_BEAT) fprintf(o, "  %s%s,\n", l->mute ? "// " : "", code);
         else fprintf(o, "  %s%s.s(\"%s\"),\n", l->mute ? "// " : "", code, SYNTH[l->inst % FL_INSTR]);
         any = 1;
@@ -187,7 +187,7 @@ static int midi(const FlProject *p, const char *path, int bars)
                 while (depth[m / 128][m % 128]-- > 0) push(end > (nev ? ev[n0 - 1].tick : 0) ? end : ev[n0 - 1].tick, 0x80 | (int)(m / 128), (int)(m % 128), 0);
         }
         n = 0;
-        len = snprintf(name, sizeof name, "line %d %s", i + 1, p->line[i].kind == FK_BEAT ? "BEAT" : "PAD");
+        len = snprintf(name, sizeof name, "line %d %s", i + 1, fl_kind_name(p->line[i].kind));
         t[n++] = 0; t[n++] = 0xFF; t[n++] = 0x03; t[n++] = (uint8_t)len; memcpy(t + n, name, (size_t)len); n += (uint32_t)len;
         for (k = 0; k < nev && n < sizeof t - 16; k++) {
             n += (uint32_t)vlq(t + n, ev[k].tick - last);
@@ -218,6 +218,8 @@ static void random_project(FlProject *p)
         if (!rnd(3)) l->level = (uint8_t)(5 * (4 + rnd(16)));   /* (a LEVEL: .gain) */
         l->nchain = (uint8_t)(1 + rnd(4));
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)rnd(3);
+        if (i == 2 && rnd(2)) l->kind = FK_CHORD;   /* (chords, and line 4 sometimes following them) */
+        if (i == 3 && p->line[2].kind == FK_CHORD && rnd(2)) { fl_xf_init(&l->xf[l->nxf], FK_VOICE); l->xf[l->nxf++].p[2] = 3; }
         if (rnd(3) == 0) { l->nxf = 1; fl_xf_init(&l->xf[0], rnd(2) ? FK_FAST : FK_PLY); }
         if (rnd(3) == 0) { fl_xf_init(&l->xf[l->nxf], FK_GATE); l->xf[l->nxf++].p[0] = (int8_t)(1 + rnd(40)); }
         if (rnd(3) == 0) continue;   /* (an empty line) */

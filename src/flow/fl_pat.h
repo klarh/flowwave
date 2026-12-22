@@ -14,7 +14,7 @@
 #endif
 
 /* An event's value: a note (MIDI number, or a scale degree when kind is FV_DEGREE), a drum lane, a velocity. */
-enum { FV_NOTE, FV_DEGREE, FV_LANE };
+enum { FV_NOTE, FV_DEGREE, FV_LANE, FV_CHORD };   /* FV_CHORD: n = root (0..11, C = 0) * 32 + quality (fl_chord_*) */
 typedef struct { int16_t n; uint8_t kind, vel, tag; } FVal;   /* tag: the step it came from (flowwave's locks), 0 none */
 
 typedef struct { FRat b, e; } FSpan;
@@ -47,10 +47,13 @@ typedef enum {
     FP_DEGRADE,     /* kid, r = amount, i0 = seed (mini '?': rand early by seed * 0.0003; kept when rand > amount; i1: the
                      * opposite, kept when rand < amount: Strudel's undegradeBy(1 - amount)) */
     FP_OF,          /* kids[0] transformed, kids[1] plain; i0 = n, i1 = which cycle mod n gets the transform (firstOf: 0, lastOf: n-1) */
-    FP_ADD,         /* kid, i0 added to each value (not a drum's) */
+    FP_ADD,         /* kid, i0 added to each value (not a drum's); i1: uncut (transpose) */
     FP_SWING,       /* kid, i0 = n, r = swing: Strudel's swingBy(r, n) (each 1/n's second half later by r/2 of it) */
     FP_CHUNK,       /* kids[0] transformed, kids[1] plain; i0 = n: Strudel's fastChunk (cycle c: its (c mod n)th 1/n transformed) */
     FP_ARP,         /* kids[0] the notes, kids[1] the indices: Strudel's arp (congruent events a chord; each index picks one) */
+    FP_VOICE,       /* kid, i0 anchor (MIDI), i1 mode: Strudel's voicing(): each chord its notes (stacked, outerJoin) */
+    FP_FOLLOW,      /* kids[0] degrees, kids[1] chords, i0 anchor, i1 mode: n(..).set(chords).voicing(): each degree a note of
+                     * the chord sounding there, counted up its voicing (appLeft: cut where the chords change) */
     FP_COUNT
 } FOp;
 
@@ -87,10 +90,22 @@ int fl_first_of(FPool *p, int n, int transformed, int plain);
 int fl_last_of(FPool *p, int n, int transformed, int plain);
 int fl_palindrome(FPool *p, int kid);
 int fl_add(FPool *p, int kid, int n);
+int fl_transpose(FPool *p, int kid, int n);   /* as fl_add, uncut: Strudel's transpose (a fmap) */
 int fl_swing(FPool *p, int kid, FRat swing, int n);
 int fl_chunk(FPool *p, int n, int transformed, int plain);
 int fl_undegrade(FPool *p, int kid, FRat amount);   /* kept when rand < amount */
 int fl_arp(FPool *p, int kid, int indices);
+int fl_voice(FPool *p, int kid, int anchor, int mode);
+int fl_follow(FPool *p, int degrees, int chords, int anchor, int mode);
+
+/* chords: Strudel's voicing (@strudel/tonal renderVoicing over its default dictionary, ireal's simple) */
+enum { FL_VMODE_BELOW, FL_VMODE_ABOVE, FL_VMODE_DUCK, FL_VMODE_ROOT, FL_VMODES };
+#define FL_VOICE_ANCHOR 72   /* c5: voicing()'s own */
+int fl_chord_count(void);                  /* the qualities */
+const char *fl_chord_sym(int q);           /* as Strudel writes it after the root: "", "m", "7", "m7", "M7" ... */
+int fl_chord_find(const char *s, int len); /* a symbol's quality, -1 none */
+/* a chord's notes (MIDI, up to 5) as voicing() plays it; returns how many */
+int fl_chord_notes(int chord, int anchor, int mode, int *out);
 
 /* query: appends the events of `node` in span to a; returns the number appended or -1 (overflow) */
 int fl_query(const FPool *p, int node, FSpan span, FArena *a);

@@ -5,6 +5,7 @@
 //   node strudel_export.mjs BARS < export.js
 import { mini } from '@strudel/mini';
 import * as core from '@strudel/core';
+import '@strudel/tonal';   // voicing(): CHORD lines and Pads following them
 
 const bars = Number(process.argv[2] || 4);
 core.Pattern.prototype.scale = function () { return this; };

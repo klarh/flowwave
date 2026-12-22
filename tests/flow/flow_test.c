@@ -421,6 +421,63 @@ static void test_level(void)
     CHECK(fl_src_param_count(&proj.line[0]) == 2 && !strcmp(fl_src_param_name(&proj.line[0], 1), "LEVEL"), "a Beat has LEVEL on K2");
 }
 
+/* CHORD lines: the scale's own chords, Strudel's voicing (C below c5: E3 C4 E4 G4 C5), explicit qualities and accidentals,
+ * the code; a Pad FOLLOWing them, counting up the voicing */
+static void test_chords(void)
+{
+    char b[512];
+    FlLine *c, *f;
+    FlStep *s;
+    int i, want[5] = {52, 60, 64, 67, 72}, ok = 1, notes[8];
+    fl_project_demo(&proj);
+    proj.line[0].mute = 1;
+    c = &proj.line[1];
+    for (i = 0; i < FL_STEPS; i++) c->piece[0].step[i].on = 0;
+    c->kind = FK_CHORD;
+    c->piece[0].len = 4;
+    s = &c->piece[0].step[0]; s->on = 1; s->deg = 0;
+    CHECK(fl_step_chord(c, s) == 0 * 32 + fl_chord_find("", 0), "I in C major: C");
+    s->deg = 1; fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Dm"), "ii: %s", b);
+    s->deg = 6; fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Bo"), "vii: %s", b);
+    s->chord[0] = FL_CQ_AUTO7; fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Bh7"), "vii7: %s", b);
+    s->deg = 4; fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "G7"), "V7: %s", b);
+    s->deg = 6; s->chord[0] = FL_NO_NOTE; s->chord[1] = -1; fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Bb"), "bVII: %s", b);
+    s->deg = 0; s->chord[1] = FL_NO_NOTE; s->chord[0] = (int8_t)(FL_CQ_FIRST + fl_chord_find("sus", 3));
+    fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Csus"), "SHIFT quality: %s", b);
+    c->scale = 1; s->chord[0] = FL_NO_NOTE; s->deg = 0;   /* C minor: Cm, and its III Eb */
+    fl_chord_text(fl_step_chord(c, s), b, 16); CHECK(!strcmp(b, "Cm"), "i in minor: %s", b);
+    c->scale = 0;
+    CHECK(fl_chord_notes(0, FL_VOICE_ANCHOR, FL_VMODE_BELOW, notes) == 5, "C voiced: 5 notes");
+    for (i = 0; i < 5; i++) if (notes[i] != want[i]) ok = 0;
+    CHECK(ok, "C below c5: %d %d %d %d %d", notes[0], notes[1], notes[2], notes[3], notes[4]);
+    gate_run();   /* the line plays it: a chord a cycle, its five notes at once */
+    CHECK(g_non == 5 && g_on[0] == g_on[4], "chord line: %d notes", g_non);
+    fl_line_code(c, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(!strncmp(b, "chord(\"C ~@3\").voicing()", 25), "chord code: %s", b);
+    fl_xf_init(&c->xf[0], FK_VOICE); c->nxf = 1;
+    c->xf[0].p[0] = FL_VMODE_ROOT; c->xf[0].p[1] = 48;
+    fl_line_code(c, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, ".anchor(48).mode(\"root\").voicing()") != NULL, "voice code: %s", b);
+    /* line 3 follows: 0 1 2 counts up the chord's voicing */
+    f = &proj.line[2];
+    f->inst = 2;
+    for (i = 0; i < 3; i++) { f->piece[0].step[i].on = 1; f->piece[0].step[i].deg = (int8_t)i; }
+    fl_xf_init(&f->xf[0], FK_VOICE); f->xf[0].p[2] = 2; f->nxf = 1;
+    fl_project_line_code(&proj, 2, b, sizeof b, FL_CODE_STRUDEL);
+    CHECK(strstr(b, ".set(chord(\"C ~@3\")).voicing()") != NULL && !strstr(b, ".scale("), "follow code: %s", b);
+    {
+        FlProgram *pg = malloc(sizeof *pg);
+        FHap hh[64];
+        FArena a = {hh, 0, 64, 0};
+        CHECK(pg && fl_compile(&proj, pg) == 0 && pg->out[2].root >= 0, "follow compiles");
+        if (pg && pg->out[2].root >= 0) {
+            fl_query(&pg->pool, pg->out[2].root, (FSpan){fr_int(0), fr_int(1)}, &a);
+            CHECK(a.n == 3 && a.h[0].v.kind == FV_NOTE && a.h[0].v.n == 52 && a.h[1].v.n == 60 && a.h[2].v.n == 64, "follow notes: %d: %d %d %d", a.n, a.h[0].v.n, a.h[1].v.n, a.h[2].v.n);
+        }
+        free(pg);
+    }
+}
+
 /* ---- saving ---- */
 
 static uint32_t srng = 7;
@@ -455,7 +512,7 @@ static void random_project(FlProject *p, int full)
     }
     for (i = 0; i < FL_LINES; i++) {
         FlLine *l = &p->line[i];
-        fl_line_init(l, srnd(2) ? FK_PAD : FK_BEAT, srnd(FL_INSTR));
+        fl_line_init(l, srnd(3) == 0 ? FK_CHORD : srnd(2) ? FK_PAD : FK_BEAT, srnd(FL_INSTR));
         l->oct = (int8_t)srnd(8); l->scale = (int8_t)srnd(fl_scale_count()); l->key = (int8_t)srnd(12); l->mute = (uint8_t)srnd(2); l->level = (uint8_t)(srnd(2) ? 100 : 5 * srnd(21));
         l->nchain = (uint8_t)(full ? FL_CHAIN : 1 + srnd(FL_CHAIN));
         for (k = 0; k < l->nchain; k++) l->chain[k] = (uint8_t)srnd(FL_PIECES);
@@ -530,6 +587,7 @@ int main(void)
     test_extras();
     test_gate();
     test_level();
+    test_chords();
     test_song();
     test_save();
     test_short_text();

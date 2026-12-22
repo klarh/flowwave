@@ -3,7 +3,7 @@
 /* by hand: a 5 x 7 pixel font (the 8 x 8 one, Press Start 2P's, is pixfont8.c). The 5 x 7 for the game-screen pages (LOFI): capitals, digits and a few signs; a small letter is
  * drawn as its capital. Rows top to bottom, bit 4 the leftmost pixel. '<' and '>' are solid triangles (the cursor). */
 #include <stdint.h>
-const char K_PIX5_CHARS[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ%+-./:#&()=?!'<>*_";
+const char K_PIX5_CHARS[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ%+-./:#&()=?!'<>*_`^@";   /* (` a flat, ^ a delta, @ a slashed o: chord names, flowwave) */
 const uint8_t K_PIX5[][7] = {
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},   /*   */
     {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},   /* 0 */
@@ -60,6 +60,9 @@ const uint8_t K_PIX5[][7] = {
     {0x08, 0x0C, 0x0E, 0x0F, 0x0E, 0x0C, 0x08},   /* > */
     {0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00},   /* star */
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F},   /* _ */
+    {0x10, 0x10, 0x16, 0x19, 0x12, 0x14, 0x18},   /* ` flat */
+    {0x04, 0x04, 0x0A, 0x0A, 0x11, 0x11, 0x1F},   /* ^ delta (major 7) */
+    {0x01, 0x0E, 0x13, 0x15, 0x19, 0x0E, 0x10},   /* @ o slashed (half-diminished) */
 };
-const int K_PIX5_COUNT = 55;
+const int K_PIX5_COUNT = 58;
 

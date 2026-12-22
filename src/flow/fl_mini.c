@@ -62,6 +62,16 @@ int fl_mini_atom(const char *a, int len, int flags, FVal *v)
         v->kind = FV_DEGREE; v->n = (int16_t)(neg ? -n : n);
         return 0;
     }
+    if (flags & FL_MINI_CHORDS) {   /* a root (A..G, then b or #s), then the quality's symbol */
+        static const int pc[7] = {9, 11, 0, 2, 4, 5, 7};
+        int r, q;
+        if (a[0] < 'A' || a[0] > 'G') return -1;
+        r = pc[a[0] - 'A'];
+        for (i = 1; i < len && (a[i] == 'b' || a[i] == '#'); i++) r += a[i] == '#' ? 1 : -1;
+        if ((q = fl_chord_find(a + i, len - i)) < 0) return -1;
+        v->kind = FV_CHORD; v->n = (int16_t)((((r % 12) + 12) % 12) * 32 + q);
+        return 0;
+    }
     if (flags & FL_MINI_DRUMS) {
         int k;
         for (k = 0; k < fl_mini_drum_count(); k++)

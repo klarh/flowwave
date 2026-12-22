@@ -15,10 +15,12 @@ static FlProject proj;
 static FlProgram prog;
 static FHap haps[8192];
 
-static void random_line(FlLine *l)
+/* kind -1: a Pad, a Beat or a Chord line */
+static void random_line(FlLine *l, int kind)
 {
     int p, i, ln;
-    fl_line_init(l, rnd(3) ? FK_PAD : FK_BEAT, 0);
+    fl_line_init(l, kind >= 0 ? kind : rnd(3) ? (rnd(4) ? FK_PAD : FK_CHORD) : FK_BEAT, 0);
+    l->key = (int8_t)rnd(12); l->scale = (int8_t)rnd(fl_scale_count());
     for (p = 0; p < FL_PIECES; p++) {
         FlPiece *pc = &l->piece[p];
         pc->len = (uint8_t)(rnd(3) ? 16 : 1 + rnd(16));
@@ -34,6 +36,11 @@ static void random_line(FlLine *l)
             if (!rnd(10)) s->lk[rnd(FL_LOCKS)] = (uint8_t)rnd(201);   /* (a locked piece: written out step by step) */
             s->chance = (uint8_t)(rnd(6) ? 0 : 1 + rnd(3));
             if (!rnd(8)) s->ex = (uint8_t)rnd(32);   /* (a velocity, a nudge: written out step by step too) */
+            if (l->kind == FK_CHORD) {   /* a root, the scale's chord or one of Strudel's, sometimes a semitone off */
+                s->deg = (int8_t)rnd(10);
+                s->chord[0] = (int8_t)(rnd(3) ? rnd(FL_CQ_FIRST + fl_chord_count()) : FL_NO_NOTE);
+                s->chord[1] = (int8_t)(rnd(5) ? FL_NO_NOTE : rnd(2) ? 1 : -1);
+            }
         }
         for (ln = 0; ln < FL_LANES; ln++) pc->lane[ln] = rnd(3) ? 0 : (uint16_t)rnd(65536);
     }
@@ -65,7 +72,17 @@ int main(int argc, char **argv)
         int j;
         fl_project_init(&proj);
         for (j = 1; j < FL_LINES; j++) proj.line[j].mute = 1;
-        random_line(l);
+        random_line(l, -1);
+        if (!rnd(4)) {   /* a Pad following line 2's chords (muted: its chords still lead) */
+            random_line(&proj.line[1], FK_CHORD);
+            proj.line[1].mute = 1;
+            random_line(l, FK_PAD);
+            if (l->nxf >= FL_XF) l->nxf = FL_XF - 1;
+            fl_xf_init(&l->xf[l->nxf], FK_VOICE);
+            l->xf[l->nxf].p[0] = (int8_t)rnd(FL_VMODES);
+            l->xf[l->nxf].p[1] = (int8_t)(rnd(2) ? FL_VOICE_ANCHOR : 36 + rnd(48));
+            l->xf[l->nxf++].p[2] = 2;
+        }
         if (!rnd(4)) {   /* a song: scenes (line 1 muted, holding a piece, or its chain) in order */
             int e;
             for (e = 0; e < 4; e++) {

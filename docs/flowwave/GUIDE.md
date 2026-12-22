@@ -107,6 +107,35 @@ Some transforms aren't about rearranging notes:
 Triplets don't need a transform: a piece's steps always fill one bar, so **STEPS 12** (K1 on the source) makes 8th-note
 triplets, 6 quarter-note triplets, and 12 with FAST 2 16th-note triplets. The grid then marks the beats every 3 steps.
 
+## 4½. Chords
+
+A synth line can be a **CHORD** line instead of a PAD: put the focus on its source and turn **ALGORITHM**. It steps
+through 1 BEAT, 2 PAD, 2 CHORD, 3 PAD, 3 CHORD and so on, so each synth comes up twice. A new CHORD line's empty pieces
+are 4 steps long, so each step is a beat.
+
+On a CHORD line each step is a chord, voiced the way Strudel voices it (`chord("C Am F G").voicing()`):
+
+1. White keys 1–7 put the scale's own chord on degree I–VII (in C major: C Dm Em F G Am Bo). White 9–15 put its seventh
+   (CM7 Dm7 Em7 FM7 G7 Am7 Bh7).
+2. White 8 flattens the root and white 16 sharpens it, e.g. VII then white 8 gives Bb.
+3. **SHIFT** + a white key picks the chord's kind instead of the scale's, in Strudel Flow's order: MAJ MIN 7 MIN7 MAJ7
+   9 MIN9 MAJ9 6 MIN6 DIM DIM7 AUG SUS2 SUS4 ADD9. Press it again to go back to the scale's kind.
+4. The black keys work as on a PAD (STEP, GO TO, ADVANCE, REST, TIE). Use a step's LENGTH to hold a chord for longer.
+   SHIFT + pair 2's first key makes up a progression.
+
+The screen writes chords the jazz way, since its font has only capitals: D− is D minor, D−7 Dm7, CΔ7 C major 7, Bø7
+half-diminished, B♭ a flat root, and S2/S4/A9 in the grid's cells are SUS2/SUS4/ADD9. The code view uses Strudel's own
+names (Dm7, CM7, Bh7, Bb).
+
+The **VOICE** transform sets how the chords are voiced. K1 MODE (BELOW, ABOVE, DUCK, ROOT) is Strudel's `mode`; K2
+ANCHOR is the note they gather round (default C5).
+
+A PAD line can **follow** a CHORD line. Add VOICE to the PAD and turn K3 (FOLLOW) to the CHORD line's number. The PAD's
+degrees then count up the chord's notes instead of the scale: 0 1 2 3 walks up whatever chord is playing. That's
+Strudel's `n("0 1 2 3").set(chord(..)).voicing()`. Mute the CHORD line to hear only the follower. Its notes still lead.
+
+Each instrument has 6 voices. Strudel voices most chords with 4–5 notes, so one chord line uses most of a synth.
+
 ## 5. More pieces, and a chain
 
 A line has 8 pieces, A–H. **Trio 1**: the first two keys pick the piece, and the third copies this piece into the next
