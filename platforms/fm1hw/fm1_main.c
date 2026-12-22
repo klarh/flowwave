@@ -394,6 +394,9 @@ static KAudio audio;
  * editor's program changes are handed over with the audio interrupt masked. ---- */
 #ifndef FLOWWAVE
 #define FLOWWAVE 1
+#ifndef FM1_PLUGINS
+#define FM1_PLUGINS (!FLOWWAVE)   /* outside plugins: none in flowwave (their region is Flow's store, fm1_flowstore.c) */
+#endif
 #endif
 #if FLOWWAVE
 #include "../../src/flow/fl_ui.h"
@@ -724,7 +727,9 @@ static uint8_t input_seen;                  /* something changed since the scree
 #define PL_LO 0x000E0000u                       /* flowwave: no outside plugins (an empty region); their flash keeps Flow's patterns */
 #define PL_HI 0x000E0000u
 #endif
+#if FM1_PLUGINS
 #include "fm1_plugins.c"                        /* outside plugins: images in flash, run in place (kreisel_plugin_image.h) */
+#endif
 #if FLOWWAVE
 #include "fm1_flowstore.c"                      /* Flow's patterns beside each song slot */
 #endif
@@ -1257,7 +1262,9 @@ static void app_main(void)
         if (flash_ok)
             ota_boot_cleanup();                 /* what an interrupted update left behind */
     }
+#if FM1_PLUGINS
     pl_mark_boot();                             /* (a run with plugins that failed: the next start skips them, SAFE's included) */
+#endif
     if (kdiag.safe) {
         safe_main();
         return;
@@ -1323,7 +1330,9 @@ static void app_main(void)
         boot_locked = 1;
         boot_locked_main();
     }
+#if FM1_PLUGINS
     pl_boot(home_held);                         /* the outside plugins in flash (fm1_plugins.c): before the song, which may name them */
+#endif
     {   /* the last saved song, unless the boot before failed: a fault (kdiag.prev_why 1), a watchdog reset (p3_rst bit 2), or a boot
          * that never got healthy (guard.failed). Before the audio starts, which then reads the song (k_audio_sync). */
         int clean = !guard.failed && !(kdiag.reset & 4u) && kdiag.prev_why != 1u;

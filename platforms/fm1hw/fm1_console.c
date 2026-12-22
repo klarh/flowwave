@@ -236,7 +236,8 @@ static const char *const CON_ENC[7] = {"sel", "algo", "k1", "k2", "k3", "k4", "p
 
 /* ---- the outside plugins (fm1_plugins.c) ---- */
 /* an install on its way: the header's page kept in up.b[0 .. 255] until plugend, the page being filled in up.b[256 .. 511] */
-static struct { uint32_t off, size, ram, n, crc; uint8_t on; } pin;
+static struct { uint32_t off, size, ram, n, crc; uint8_t on; } pin;   /* (other uses of up.b end one: kept without plugins too) */
+#if FM1_PLUGINS
 _Static_assert(sizeof up.b >= 512u, "the console's buffer holds an image's first page and the one being filled");
 static void con_uid(uint32_t u)
 {
@@ -423,6 +424,8 @@ static void con_plug_n(const char *p, int on, int erase)   /* plugoff N, plugon 
     con_kv("live", pl_slot[i].state == K_IMG_LIVE);   /* (switched off while live: it plays until the next start) */
     con_end();
 }
+
+#endif   /* FM1_PLUGINS */
 
 #if FLOWWAVE
 /* `flow`: live figures, to sample from the computer (what sounds now, the scheduler's state, the latest timings) */
@@ -1161,7 +1164,9 @@ static void con_exec(const char *p)
         } else {
             con_err("type 'uboot yes'");
         }
-    } else if (con_word(&p, "plugs"))
+    }
+#if FM1_PLUGINS
+    else if (con_word(&p, "plugs"))
         con_plugs();
     else if (con_word(&p, "plugput"))
         con_plugput(p);
@@ -1175,6 +1180,7 @@ static void con_exec(const char *p)
         con_plug_n(p, 1, 0);
     else if (con_word(&p, "plugerase"))
         con_plug_n(p, 0, 1);
+#endif
     else if (con_word(&p, "ledx")) {
         int32_t c, r;
         if (con_word(&p, "off"))
