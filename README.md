@@ -20,8 +20,8 @@ Hügelton Instruments** (see [TRADEMARK.md](TRADEMARK.md)).
   exporting (Strudel code, MIDI).
 - [docs/flowwave/PLAN.md](docs/flowwave/PLAN.md): the original plan.
 - [docs/](docs/README.md): Fune's own documentation. Fune's screens are still in the firmware (`--no-flow` in the
-  simulator), and the other platforms in `platforms/` are Fune's, carried along unchanged and not built or tested as
-  flowwave.
+  simulator). flowwave keeps only the FM-1 (`platforms/fm1hw`) and the desktop simulator (`platforms/sdl`); Fune's other
+  ports (web, macOS app, Cardputer Zero, PortMaster) are in [Fune](https://github.com/hugelton/Fune).
 
 ## Build and test
 

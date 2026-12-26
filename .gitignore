@@ -5,7 +5,6 @@ cmake-build-*/
 *.dSYM/
 __pycache__/
 *.pyc
-platforms/web/dist/
 build_*/
 build_asan
 build_rel

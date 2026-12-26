@@ -3,7 +3,7 @@
 #
 # The source groups every build takes, and the order of the profile table. Each target has its own file in
 # platforms/targets/ (what it builds, its screen, its controls: platforms/targets/README.md). tools/kbuild.py reads them for
-# every build (CMake, platforms/fm1hw/build.sh, platforms/web/build.sh): a file added to a
+# every build (CMake, platforms/fm1hw/build.sh; Fune's platforms/web/build.sh, not carried in flowwave): a file added to a
 # group reaches them all.
 #
 #   tools/kbuild.py TARGET sources       the files, groups first, then the target's own

@@ -341,6 +341,9 @@ NO PLUGIN and plays a sine; put the library back and the song finds it again.
 
 ## On the FM-1: an image in flash (2026-11-12)
 
+> **flowwave:** the FM-1 build leaves outside plugins out (`FM1_PLUGINS`: their flash holds Flow's saves), and Fune's web
+> app named below is not carried here. This section is Fune's, kept for reference.
+
 The same C file builds for the FM-1. There it is not a shared library but an **image**: its code and constants stay in the
 flash and run in place (XIP), nothing is copied to RAM but its `.data`. The format is `src/kreisel_plugin_image.h`.
 
