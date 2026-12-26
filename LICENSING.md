@@ -1,6 +1,6 @@
 # Licensing
 
-Fune is open source under the **Mozilla Public License 2.0** (`LICENSE`), with some parts under other licences so each can
+flowwave is based on Fune and keeps its licences. Fune is open source under the **Mozilla Public License 2.0** (`LICENSE`), with some parts under other licences so each can
 be used the way it is meant to be. Every source file names its licence in an `SPDX-License-Identifier` line; where a folder
 differs from the whole, it has its own `LICENSE`.
 
@@ -11,6 +11,7 @@ differs from the whole, it has its own `LICENSE`.
 | The documentation | CC BY 4.0 | `docs/` (see `docs/LICENSE`) |
 | felucca-bsp: the FM-1's hardware layer (with code by other authors) | MPL-2.0 | `third_party/felucca-bsp/` (its `NOTICE`, `LICENSING.md`) |
 | pendel-dsp: the effects' DSP | MPL-2.0 | `third_party/pendel-dsp/` |
+| flowwave's chord voicing: a port of Strudel's `voicing()` and its `ireal` dictionary (@strudel/tonal 1.3.0) | AGPL-3.0-or-later | `src/flow/fl_voicing.c`, `src/flow/fl_voicings.h`, `tools/flow/gen_voicings.mjs` (`LICENSE-AGPL-3.0.txt`) |
 | Ableton Link 4.1.1 (tempo, beat and start/stop sync; the SDL builds) | GPL-2.0-or-later | `third_party/link/` (its `LICENSE.md`) |
 | asio, bundled with Link | BSL-1.0 | `third_party/link/modules/asio-standalone/` |
 | Fukiai icons | MIT | `assets/icons/`, `assets/fonts/MIT-Fukiai.txt` |
@@ -26,6 +27,14 @@ with it unless CMake's `KREISEL_LINK` is turned off, so each of those programs, 
 The FM-1 and SMK-37 firmware and the web build have no Link and are not affected. `tools/make_notices.py` puts the GPL, Link's
 notice and asio's into those packages. A plugin loaded by a build with Link should be under a GPL-compatible licence when it
 is handed out with it; the SDK itself stays MIT.
+
+The chord voicing is ported from Strudel (https://codeberg.org/uzu/strudel, Copyright (C) Felix Roos and the Strudel
+contributors), which is under the GNU Affero General Public License, version 3 or later, and so are the three files above.
+Every flowwave program is built with them (the FM-1 firmware, the desktop simulator, the tools that compile patterns), so
+each of those programs, as a whole, is distributed under the AGPL (MPL-2.0 section 3.3 allows it). The other files stay
+MPL-2.0 and can still be taken out and used under the MPL alone. `tools/make_notices.py` names the AGPL and where the source
+is in each package: `$FLOWWAVE_SRC`, or else the git remote `origin`. The differential tests run Strudel itself
+(`tests/flow`, installed by npm, not part of the repository).
 
 The FM-1 firmware package also carries three boot files of the JieLi AC79 SDK unchanged (Apache-2.0) and is linked with the
 toolchain's C library; see the notices `tools/make_notices.py` writes into each package.

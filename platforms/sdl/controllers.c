@@ -18,8 +18,8 @@ static int nprof;
 static char ctl_dir[1024];             /* <data> (sdl_ctl_load's) */
 
 static const char EXAMPLE[] =
-    "# A controller profile for Fune (docs/CONTROLLERS.md). Copy this file to <name>.conf, set match to a part of your\n"
-    "# controller's MIDI port name, and say what each knob, fader and button does. Fune reads this folder when it starts.\n"
+    "# A controller profile for flowwave (docs/CONTROLLERS.md). Copy this file to <name>.conf, set match to a part of your\n"
+    "# controller's MIDI port name, and say what each knob, fader and button does. flowwave reads this folder when it starts.\n"
     "name = Example\n"
     "match =                 # empty: never chosen (this file is only an example)\n"
     "cc 74 = knob 1          # the page's first knob, the CC's 0 .. 127 across its range\n"

@@ -1215,7 +1215,7 @@ static void boot_locked_main(void)
     uint32_t last = 0;
     g_fill(cv, 0, 0, (int)SW, (int)SW, 0xFF000000u);
     g_text_box(cv, 0, 70, (int)SW, 24, GF_M, WHY[boot_info.verdict < 5u ? boot_info.verdict : 4u], 0xFFFF5040u, 0);
-    g_text_box(cv, 0, 104, (int)SW, 18, GF_S, "Fune writes nothing here", 0xFFC2C6CCu, 0);
+    g_text_box(cv, 0, 104, (int)SW, 18, GF_S, "flowwave writes nothing here", 0xFFC2C6CCu, 0);
     g_text_box(cv, 0, 124, (int)SW, 18, GF_S, "M-VAVE's own bootloader only", 0xFFC2C6CCu, 0);
     band_valid = 0;
     lcd_present(cv);

@@ -20,6 +20,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BSP_SRC = "https://github.com/hugelton/felucca-bsp"
 FUNE_SRC = "https://github.com/hugelton/Fune"
+STRUDEL_SRC = "https://codeberg.org/uzu/strudel"
+
+
+def flowwave_src():
+    """where flowwave's source is published: $FLOWWAVE_SRC, else the git remote 'origin' (https), else the repository's name"""
+    import os, subprocess
+    if os.environ.get("FLOWWAVE_SRC"):
+        return os.environ["FLOWWAVE_SRC"]
+    try:
+        url = subprocess.run(["git", "-C", str(ROOT), "remote", "get-url", "origin"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        url = ""
+    if url.startswith("git@github.com:"):
+        url = "https://github.com/" + url[len("git@github.com:"):]
+    return url[:-4] if url.endswith(".git") else url or "the flowwave repository (no git remote set when this package was built)"
 LINK_SRC = "https://github.com/Ableton/link"
 # where Fune's changes to felucca-bsp's files are published (MPL-2.0 section 3.2)
 BSP_FUNE_SRC = ("the changes Fune makes to its files are published in felucca-bsp's pull requests "
@@ -73,11 +89,21 @@ def main():
         sys.exit(__doc__)
     kind, out = sys.argv[1], Path(sys.argv[2])
     link = kind == "host" and sys.argv[3:] != ["--no-link"]
-    parts = ["THIRD-PARTY NOTICES - Fune\n\nFune itself is under its own licence (LICENSE.txt). It contains the parts below, each "
-             "under its own licence; nothing in Fune's licence limits what these licences allow you to do with these parts.\n\n"
+    parts = ["THIRD-PARTY NOTICES - flowwave\n\nflowwave is based on Fune (https://github.com/hugelton/Fune) and is not made or "
+             "endorsed by Hugelton Instruments. Its files are under the Mozilla Public License 2.0 (LICENSE.txt) except the chord "
+             "voicing, below. It contains the parts below, each under its own licence; nothing in its licence limits what these "
+             "licences allow you to do with these parts.\n\n"
              "Plugins are not part of Fune: each folder under plugins/ (and each plugin of the official repository, "
              "extern/fune-plugins) carries its own licence and notices in its folder (MINI, extern/fune-plugins/mini: GPL-3.0-or-later, "
              "based on CA-72 by Idle Foundry), and is handed out with them, apart from Fune's packages.\n\n"]
+    parts.append(section(
+        "Strudel's chord voicing (GNU Affero General Public License, version 3 or later): this program as a whole is under the AGPL",
+        "Chords are voiced as Strudel's voicing() voices them: src/flow/fl_voicing.c and fl_voicings.h port renderVoicing and "
+        "the 'ireal' dictionary of @strudel/tonal 1.3.0 (Copyright (C) Felix Roos and the Strudel contributors). They are under "
+        "the GNU Affero General Public License, version 3 or (at your option) any later version, so this program, as a whole, "
+        "is distributed under that licence; the other files stay under the Mozilla Public License 2.0 as well (its section 3.3).\n"
+        f"Source of this program: {flowwave_src()}\n"
+        f"Source of Strudel: {STRUDEL_SRC}"))
     if link:
         parts.append(section(
             "Ableton Link (GNU General Public License, version 2 or later): this program as a whole is under the GPL",
@@ -111,6 +137,7 @@ def main():
         parts.append(section("SDL2 (zlib License): where it is bundled", ZLIB))
     if link:
         parts.append(section("GNU General Public License, version 2 (full text)", text("third_party/link/GNU-GPL-v2.0.md")))
+    parts.append(section("GNU Affero General Public License, version 3 (full text)", text("LICENSE-AGPL-3.0.txt")))
     if kind == "firmware":
         parts.append(section("Mozilla Public License 2.0 (full text)", text("LICENSE")))
         parts.append(section("Apache License 2.0 (full text)", text("third_party/felucca-bsp/LICENSES/Apache-2.0.txt")))

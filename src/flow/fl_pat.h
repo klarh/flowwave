@@ -101,6 +101,7 @@ int fl_follow(FPool *p, int degrees, int chords, int anchor, int mode);
 /* chords: Strudel's voicing (@strudel/tonal renderVoicing over its default dictionary, ireal's simple) */
 enum { FL_VMODE_BELOW, FL_VMODE_ABOVE, FL_VMODE_DUCK, FL_VMODE_ROOT, FL_VMODES };
 #define FL_VOICE_ANCHOR 72   /* c5: voicing()'s own */
+#define FL_VOICE_NOTES 5     /* the most notes a voicing has (fl_voicings.h) */
 int fl_chord_count(void);                  /* the qualities */
 const char *fl_chord_sym(int q);           /* as Strudel writes it after the root: "", "m", "7", "m7", "M7" ... */
 int fl_chord_find(const char *s, int len); /* a symbol's quality, -1 none */

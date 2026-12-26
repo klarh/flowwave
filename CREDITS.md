@@ -1,5 +1,15 @@
 # Credits
 
+flowwave is based on Fune; its own additions are the Flow layer (`src/flow`, `tools/flow`, `tests/flow`,
+`docs/flowwave`). It draws on:
+
+- **[Strudel](https://codeberg.org/uzu/strudel)** (Felix Roos and the Strudel contributors, AGPL-3.0-or-later): the pattern
+  language flowwave follows and is tested against; the chord voicing (`src/flow/fl_voicing.c`) is ported from @strudel/tonal
+- **[Strudel Flow](https://github.com/xyflow/strudel-flow)** (xyflow): the idea of building Strudel patterns from nodes; its
+  chord qualities and pad arp
+
+Fune's credits:
+
 Fune is Leo Kuroshita's ([@kurogedelic](https://github.com/kurogedelic), [Hügelton Instruments](https://hugelton.com)). It uses and
 thanks the work below; each keeps its own licence (see [LICENSE](LICENSE) and [LICENSING.md](LICENSING.md)).
 

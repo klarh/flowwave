@@ -18,13 +18,13 @@
     "audio_in =          # the input the Sampler records from (a capture device's name); empty: the system's, none: no input\n"
 
 static const char DEFAULT_CONF[] =
-    "# Fune: inputs. Edited by hand, or by the settings' Connect tab (it rewrites the values only).\n"
+    "# flowwave: inputs. Edited by hand, or by the settings' Connect tab (it rewrites the values only).\n"
     "\n"
     "[midi]\n"
     "in = all          # all, none, or a part of a port's name (\"IAC\", \"KeyStep\")\n"
     "channel = all     # all, or 1 .. 16\n"
     "clock = internal  # internal, or follow (the MIDI clock in)\n"
-    "out = on          # on (the notes, the clock out to the \"Fune\" port), or off\n"
+    "out = on          # on (the notes, the clock out to the \"flowwave\" port), or off\n"
     "\n"
     "[keys]\n"
     "map = default     # default (the device's own keys), none, or a controller profile's name (its key rows)\n"

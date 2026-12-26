@@ -132,7 +132,7 @@ int main(int argc,char **argv){
     }
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS,"0");
     if(fb_path&&(shot||shot_all||panel_name)){usage();return 2;}
-    if(!(shot||shot_all))fprintf(stderr,"version: Fune %s, profile %s\n",KREISEL_VERSION,profile->name);   /* (the log's first line of the program's own) */
+    if(!(shot||shot_all))fprintf(stderr,"version: flowwave (Fune %s), profile %s\n",KREISEL_VERSION,profile->name);   /* (the log's first line of the program's own) */
     if(SDL_Init(fb_path?SDL_INIT_EVENTS|SDL_INIT_TIMER:SDL_INIT_VIDEO|SDL_INIT_GAMECONTROLLER|SDL_INIT_TIMER)!=0){   /* --fb: no video (no EGL, no GL) */
         fprintf(stderr,"SDL initialization: %s\n",SDL_GetError());return 1;
     }
@@ -155,7 +155,7 @@ int main(int argc,char **argv){
         fbdev_keys_open(keys_path);   /* (none: the screen still shows; MIDI still plays) */
         if(!ui_draw_init(profile,theme)){fprintf(stderr,"draw init failed\n");return 1;}
     }else{
-    window=SDL_CreateWindow("Fune",SDL_WINDOWPOS_CENTERED,
+    window=SDL_CreateWindow("flowwave",SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,lw*scale,lh*scale,SDL_WINDOW_RESIZABLE|SDL_WINDOW_ALLOW_HIGHDPI|(fullscreen?SDL_WINDOW_FULLSCREEN_DESKTOP:0));
     if(!window){fprintf(stderr,"window: %s\n",SDL_GetError());SDL_Quit();return 1;}
     renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_ACCELERATED|SDL_RENDERER_PRESENTVSYNC);
@@ -256,7 +256,7 @@ int main(int argc,char **argv){
     k_io_midi_map(k_io_map_desk,k_io_map_desk_n);   /* MIDI in: notes, the clock, the core's CCs */
     sdl_ctl_load(data_dir);   /* the controllers' profiles (built in, then <data>/controllers/NAME.conf): before io.conf, whose [keys] may name one */
     if(data_dir[0])sdl_ioconf_load(&app,data_dir);   /* io.conf: which MIDI in, its channel, the clock, the keys (written with its defaults the first time) */
-    sdl_midi_open("Fune");
+    sdl_midi_open("flowwave");
     if(sdl_midi_outputs()&&sdl_ioconf_midi_out())k_io_send_to(sdl_midi_send);   /* MIDI out: the key bed's and the sequencer's notes, the clock */
     int busy=1,dens=0;uint32_t fb_last=0;
     const int hidpi=session;   /* (the desktop app as itself; a device's profile stays in its own pixels) */

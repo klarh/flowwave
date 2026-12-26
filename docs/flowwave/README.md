@@ -294,5 +294,7 @@ build/sim/flexport midi song1.flw song1.mid [--bars N]   # a track a line; defau
 
 - The FM-1 package builds (`platforms/fm1hw/build.sh`).
 - Strudel parity: the corpus, the drums and 2000 random lines (chains, songs, every transform) match Strudel 1.3.0.
-- Saving: done (above). Not yet: MIDI clock sync, flowwave's own identity (name, package ID, data folder: still Fune's
-  `kreisel`).
+- Saving: done (above). Not yet: MIDI clock sync. The shown name is flowwave (window, MIDI port, About); the package ID
+  and data folder are still Fune's `kreisel`.
+- Licensing: the chord voicing (`src/flow/fl_voicing.c`, `fl_voicings.h`) is ported from Strudel and is AGPL-3.0-or-later;
+  see `LICENSING.md`.

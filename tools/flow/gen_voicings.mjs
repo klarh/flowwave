@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// (it reads Strudel's ireal.mjs, AGPL-3.0-or-later, and writes its data: see src/flow/fl_voicing.c)
 // prints the C table of flowwave's chord qualities from Strudel's default ('ireal') voicing dictionary
 import { simple } from '../../tests/flow/node_modules/@strudel/tonal/ireal.mjs';
 import { step2semitones } from '../../tests/flow/node_modules/@strudel/tonal/tonleiter.mjs';
@@ -13,8 +15,9 @@ const rows = Q.map(([shown, sym, key]) => {
 });
 let data = [], q = [];
 for (const r of rows) { q.push(`{"${r.sym}", ${data.length}, ${r.vs.length}}`); r.vs.forEach((v) => data.push(v.length, ...v)); }
-console.log(`/* generated from @strudel/tonal 1.3.0 ireal.mjs (simple: voicing()'s default dictionary) by tools/flow/gen_voicings.mjs:`);
+console.log(`/* SPDX-License-Identifier: AGPL-3.0-or-later (Strudel's data: see fl_voicing.c)`);
+console.log(` * generated from @strudel/tonal 1.3.0 ireal.mjs (simple: voicing()'s default dictionary) by tools/flow/gen_voicings.mjs:`);
 console.log(` * each quality's voicings, semitones from the root, as n, then n notes */`);
-console.log(`#define FL_VOICE_NOTES ${maxn}`);
+console.log(`_Static_assert(FL_VOICE_NOTES >= ${maxn}, "fl_pat.h: FL_VOICE_NOTES");`);
 console.log(`static const uint8_t VDATA[${data.length}] = {${data.join(',')}};`);
 console.log(`static const struct { const char *sym; uint16_t at; uint8_t nv; } QUAL[${q.length}] = {\n    ${q.join(',\n    ')}};`);

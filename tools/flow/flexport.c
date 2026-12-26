@@ -46,7 +46,7 @@ static int strudel(const FlProject *p, FILE *o)
     static char code[16384];
     int i, any = 0;
     fprintf(o, "// flowwave project, exported by flexport.\n");
-    fprintf(o, "// %d BPM: a cycle is one bar of four beats. The sounds are Strudel's stand-ins for Fune's instruments;\n", p->bpm);
+    fprintf(o, "// %d BPM: a cycle is one bar of four beats. The sounds are Strudel's stand-ins for flowwave's instruments;\n", p->bpm);
     fprintf(o, "// velocities, nudges, locks and MOTION are flowwave's own and are not in this code.\n");
     fprintf(o, "setcpm(%d/4)\n\nstack(\n", p->bpm);
     for (i = 0; i < FL_LINES; i++) {

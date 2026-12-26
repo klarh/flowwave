@@ -902,7 +902,7 @@ static int setting_next(const KApp *a,int i,int d) {   /* the next row shown, ro
 }
 const char *k_setting_value(const KApp *a,int i) {
     if(i==K_SET_CLEAR)return a->set_ask?"Again: clear":"Turn";
-    if(i==K_SET_ABOUT)return "Fune " KREISEL_VERSION;
+    if(i==K_SET_ABOUT)return "flowwave (Fune " KREISEL_VERSION ")";   /* (flowwave: based on Fune, TRADEMARK.md) */
 #if K_WITH_PLUG_LIST
     if(i==K_SET_PLUGINS){static char pn[4];int n=plug_count();if(!n)return "None";pn[0]=(char)('0'+n);pn[1]=0;return pn;}
 #endif   /* (the name shown: Fune, 2026-11-13; the code keeps Kreisel's) */
